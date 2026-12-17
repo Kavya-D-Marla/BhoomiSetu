@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 shared/
+.claude/settings.local.json
+
