@@ -63,6 +63,24 @@ export function createDemoSuccessResponse<T>(
   };
 }
 
+export function createLiveSuccessResponse<T>(
+  data: T,
+  notice?: string,
+): ApiResponse<T> {
+  return {
+    success: true,
+    data,
+    error: null,
+    meta: {
+      mode: 'live_api',
+      isDemoData: false,
+      requestId: `live_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      notice,
+    },
+  };
+}
+
 export function createApiErrorResponse<T>(
   code: string,
   message: string,

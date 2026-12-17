@@ -1,6 +1,7 @@
 import { DEMO_MODEL_EVALUATION_METRICS } from '../data/mockData';
 import {
   createDemoSuccessResponse,
+  createLiveSuccessResponse,
   type AcquisitionStage,
   type ApiResponse,
   type DelayPrediction,
@@ -13,19 +14,136 @@ import {
   type RiskAssessment,
   type RiskLevel,
 } from '../types';
+import {
+  API_BASE_URL,
+  apiJson,
+  checkBackendHealth,
+  getBackendDatasetSummary,
+  getBackendProjectIds,
+} from './apiClient';
 import type { IMlPredictionService } from './contracts';
 import { recordAuditLog } from './dataService';
 import { generateDemoId, getMockStore, persistMockStore } from './mockStore';
 
+interface BackendParcelAnalysis {
+  parcel_id: string;
+  project_id?: string | null;
+  predicted_delay_days?: number | null;
+  ml_delay_reasons: string[];
+  is_delayed: boolean;
+  ai_explanation: string;
+  priority?: 'high' | 'medium' | 'low' | null;
+}
+
+interface BackendProjectAnalysisResponse {
+  success: boolean;
+  message?: string | null;
+  analysis?: {
+    project_id: string;
+    total_unique_parcels: number;
+    delayed_unique_parcels: number;
+    non_delayed_unique_parcels: number;
+    parcel_analyses: BackendParcelAnalysis[];
+  } | null;
+}
+
+export interface BackendUploadResult {
+  success: boolean;
+  message: string;
+  source_filename: string;
+  total_records: number;
+  status: string;
+  selected_sheet: string;
+}
+
+function mapParcelAnalysisToPrediction(
+  parcel: BackendParcelAnalysis,
+  fallbackProjectId: string,
+): DelayPrediction {
+  const delayDays = Math.max(0, parcel.predicted_delay_days ?? 0);
+  const predictedWeeks = Math.round((delayDays / 7) * 10) / 10;
+  const riskClassification: RiskLevel = !parcel.is_delayed
+    ? 'low'
+    : parcel.priority === 'high' || delayDays >= 90
+      ? 'high'
+      : parcel.priority === 'medium' || delayDays >= 30
+        ? 'medium'
+        : 'low';
+
+  return {
+    id: `live_pred_${parcel.parcel_id}`,
+    projectId: parcel.project_id || fallbackProjectId,
+    parcelId: parcel.parcel_id,
+    surveyNumber: parcel.parcel_id,
+    village: undefined,
+    provider: 'fastapi',
+    isDemoData: false,
+    modelName: 'Two-Stage Parcel Delay Model (FastAPI Backend)',
+    predictedDelayWeeks: predictedWeeks,
+    confidenceIntervalWeeks: [
+      Math.max(0, Math.round((predictedWeeks - 1.5) * 10) / 10),
+      Math.round((predictedWeeks + 2) * 10) / 10,
+    ],
+    confidenceScore: 0.8,
+    riskClassification,
+    primaryBottleneck: parcel.ml_delay_reasons[0] || parcel.ai_explanation,
+    shapDrivers: parcel.ml_delay_reasons.map((reason) => ({
+      feature: reason,
+      impactWeeks: Math.max(1, Math.round((predictedWeeks / Math.max(1, parcel.ml_delay_reasons.length)) * 10) / 10),
+      direction: 'increases_delay' as const,
+      weightNote: `Reported ML delay indicator: ${reason}`,
+    })),
+    disclaimer:
+      'Live prediction record loaded from FastAPI backend. Officer verification required before statutory actions.',
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function listBackendProjects(): Promise<string[]> {
+  return getBackendProjectIds();
+}
+
+export async function uploadMlDatasetWorkbook(file: File): Promise<BackendUploadResult> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiJson<BackendUploadResult>(
+    '/api/ai/dataset/upload',
+    {
+      method: 'POST',
+      body: formData,
+    },
+    15000,
+  );
+}
+
 /**
- * Module 1 – ML Prediction Service Adapter (DEMO MOCK IMPLEMENTATION)
- * Branch owner: `feature/ml-prediction`
- *
- * Replace these methods with FastAPI / scikit-learn / XGBoost REST calls
- * without changing any React components in `src/modules/ml-prediction`.
+ * Module 1 – ML Prediction Service Adapter
+ * Connects to the FastAPI backend (`VITE_AI_API_URL`, default http://127.0.0.1:8000)
+ * when available, with automatic fallback to local mockStore for offline/demo projects.
  */
 export const mlService: IMlPredictionService = {
   async getStatus(): Promise<MlServiceStatus> {
+    const healthy = await checkBackendHealth();
+    if (healthy) {
+      const summary = await getBackendDatasetSummary();
+      if (summary?.success) {
+        return {
+          provider: 'fastapi',
+          configured: true,
+          isDemonstrationMock: false,
+          modelAccuracyClaimed: false,
+          notice: `LIVE ML BACKEND (${API_BASE_URL}): Loaded ${summary.stats.unique_parcels} unique parcels (${summary.stats.delayed_unique_parcels} delayed) from ${summary.source_filename || 'uploaded workbook'}.`,
+        };
+      }
+      return {
+        provider: 'fastapi',
+        configured: false,
+        isDemonstrationMock: true,
+        modelAccuracyClaimed: false,
+        notice: `FASTAPI BACKEND ONLINE (${API_BASE_URL}): Upload delayed_landowners_predicted.xlsx to /api/ai/dataset/upload to view live predictions (showing local demo placeholders meanwhile).`,
+      };
+    }
+
     return {
       provider: 'demo_mock',
       configured: false,
@@ -37,6 +155,28 @@ export const mlService: IMlPredictionService = {
   },
 
   async getProjectPredictions(projectId: string): Promise<ApiResponse<DelayPrediction[]>> {
+    try {
+      const summary = await getBackendDatasetSummary();
+      if (summary?.success) {
+        const res = await apiJson<BackendProjectAnalysisResponse>(
+          `/api/ai/analysis/project/${encodeURIComponent(projectId)}`,
+          { method: 'POST' },
+          8000,
+        );
+        if (res.success && res.analysis?.parcel_analyses?.length) {
+          const rows = res.analysis.parcel_analyses.map((p) =>
+            mapParcelAnalysisToPrediction(p, projectId),
+          );
+          return createLiveSuccessResponse(
+            rows,
+            `LIVE ML PREDICTIONS: Loaded ${rows.length} parcel record(s) for ${projectId} from ${API_BASE_URL}.`,
+          );
+        }
+      }
+    } catch {
+      // Fall back cleanly to local demo predictions if offline or projectId is local-only.
+    }
+
     const store = getMockStore();
     const rows = store.delayPredictions
       .filter((p) => p.projectId === projectId)

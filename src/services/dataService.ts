@@ -1,3 +1,4 @@
+import { checkBackendHealth } from './apiClient';
 import { computeAlignmentLengthKm } from '../utils/corridorGeometry';
 import {
   DEFAULT_ROLE_PERMISSIONS,
@@ -1190,20 +1191,23 @@ export async function authorizeLocalReportExport(
 }
 
 export async function getArchitectureStatus(): Promise<ArchitectureStatus> {
+  const backendOnline = await checkBackendHealth();
   return {
-    phase: 'Frontend-Only Modular Prototype (Local Demo Store + Pluggable ML / GIS / AI Adapters)',
+    phase: backendOnline
+      ? 'Hybrid Live AI Backend + Local Demo Store (FastAPI Connected on port 8000)'
+      : 'Frontend-Only Modular Prototype (Local Demo Store + Pluggable ML / GIS / AI Adapters)',
     services: {
       localDemoAuth: true,
       localMockStore: true,
       documentMockStorage: true,
       postgisSpatialEngine: false,
-      fastApiMlService: false,
-      aiAssistantAdapter: false,
+      fastApiMlService: backendOnline,
+      aiAssistantAdapter: backendOnline,
     },
     modes: {
       gisProvider: 'demo_mock',
-      mlProvider: 'demo_mock',
-      aiProvider: 'demo_mock',
+      mlProvider: backendOnline ? 'fastapi' : 'demo_mock',
+      aiProvider: backendOnline ? 'llm_api' : 'demo_mock',
     },
     mlAccuracyClaimed: false,
   };

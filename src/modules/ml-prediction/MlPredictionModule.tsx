@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  CheckCircle2,
   Cpu,
   Database,
   Play,
   Plus,
   ShieldCheck,
   TrendingUp,
+  Upload,
 } from 'lucide-react';
+import { CorridorProjectSelect, LiveBackendBadge } from '../../components/CorridorProjectSelect';
 import { DemoDataBadge } from '../../components/DemoDataBadge';
 import { useAuth } from '../../context/AuthContext';
-import { mlService } from '../../services';
+import { listBackendProjects, mlService, uploadMlDatasetWorkbook } from '../../services';
 import type {
   DelayPrediction,
   MlDatasetRecord,
@@ -68,8 +71,19 @@ export function MlPredictionModule({
   const [savingDs, setSavingDs] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [backendProjectIds, setBackendProjectIds] = useState<string[]>([]);
+  const [liveProjectId, setLiveProjectId] = useState<string | null>(null);
+  const [uploadingWorkbook, setUploadingWorkbook] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
+  const activeProjectId =
+    liveProjectId && backendProjectIds.includes(liveProjectId)
+      ? liveProjectId
+      : selectedProjectId;
+  const selectedProject = projects.find((p) => p.id === activeProjectId) || null;
+  const isLiveProject = Boolean(
+    status?.configured && activeProjectId && backendProjectIds.includes(activeProjectId),
+  );
   const canCreateDataset = can('ai_analytics', 'create');
   const canEvaluateDataset = can('ai_analytics', 'verify') || can('ai_analytics', 'update');
 
@@ -77,17 +91,30 @@ export function MlPredictionModule({
     setLoading(true);
     setError(null);
     try {
-      const [svcStatus, evalRes, dsRows] = await Promise.all([
+      const [svcStatus, evalRes, dsRows, backendIds] = await Promise.all([
         mlService.getStatus(),
         mlService.getModelEvaluations(),
         mlService.listDatasets(),
+        listBackendProjects(),
       ]);
       setStatus(svcStatus);
       setEvaluations(evalRes.data || []);
       setDatasets(dsRows);
+      setBackendProjectIds(backendIds);
 
-      if (selectedProject) {
-        const predRes = await mlService.getProjectPredictions(selectedProject.id);
+      const resolvedProjectId =
+        liveProjectId && backendIds.includes(liveProjectId)
+          ? liveProjectId
+          : !liveProjectId && backendIds.length > 0
+            ? backendIds[0]
+            : selectedProjectId;
+
+      if (resolvedProjectId && !liveProjectId && backendIds.includes(resolvedProjectId)) {
+        setLiveProjectId(resolvedProjectId);
+      }
+
+      if (resolvedProjectId) {
+        const predRes = await mlService.getProjectPredictions(resolvedProjectId);
         const predList = predRes.data || [];
         setPredictions(predList);
         setSelectedPredictionId(predList[0]?.id ?? null);
@@ -100,26 +127,64 @@ export function MlPredictionModule({
     } finally {
       setLoading(false);
     }
-  }, [selectedProject]);
+  }, [liveProjectId, selectedProjectId]);
 
   useEffect(() => {
     void loadModuleData();
     setAdvisory(null);
   }, [loadModuleData]);
 
+  function handleProjectSelection(nextId: string) {
+    if (backendProjectIds.includes(nextId)) {
+      setLiveProjectId(nextId);
+      return;
+    }
+    setLiveProjectId(null);
+    onSelectProject(nextId);
+  }
+
+  async function handleWorkbookUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingWorkbook(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await uploadMlDatasetWorkbook(file);
+      const updatedIds = await listBackendProjects();
+      setBackendProjectIds(updatedIds);
+      if (updatedIds.length > 0) {
+        setLiveProjectId(updatedIds[0]);
+      }
+      setNotice(
+        `${res.message} Loaded sheet "${res.selected_sheet}" (${res.total_records} rows) into FastAPI.`,
+      );
+      await loadModuleData();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to upload .xlsx workbook to FastAPI backend (ensure uvicorn is running on port 8000).',
+      );
+    } finally {
+      setUploadingWorkbook(false);
+    }
+  }
+
   async function handleRunAdvisory() {
-    if (!selectedProject) return;
+    if (!activeProjectId) return;
     setRunningAdvisory(true);
     setError(null);
     try {
       const res = await mlService.evaluateDelayAdvisory({
-        projectId: selectedProject.id,
-        projectType: selectedProject.projectType,
-        totalLengthKm: selectedProject.totalLengthKm,
-        proposedRowMeters: selectedProject.proposedRowMeters,
-        parcelCount: parcels.length,
-        riskLevel: selectedProject.riskLevel,
-        acquisitionStage: selectedProject.acquisitionStage,
+        projectId: activeProjectId,
+        projectType: selectedProject?.projectType || 'highway_expansion',
+        totalLengthKm: selectedProject?.totalLengthKm || 25,
+        proposedRowMeters: selectedProject?.proposedRowMeters || 45,
+        parcelCount: predictions.length || parcels.length,
+        riskLevel: selectedProject?.riskLevel || 'high',
+        acquisitionStage: selectedProject?.acquisitionStage || 'award_compensation',
       });
       setAdvisory(res);
     } catch (err) {
@@ -202,7 +267,11 @@ export function MlPredictionModule({
             <h2 className="font-display text-lg font-semibold text-slate-900">
               ML Delay Prediction &amp; Explainability Workbench
             </h2>
-            <DemoDataBadge label="DEMO DATA · SIMULATED ML" />
+            {isLiveProject ? (
+              <LiveBackendBadge label="LIVE FASTAPI · PARCEL ML" />
+            ) : (
+              <DemoDataBadge label="DEMO DATA · SIMULATED ML" />
+            )}
           </div>
           <p className="text-sm text-slate-600 mt-0.5">
             Module 1 (<span className="font-mono text-xs">feature/ml-prediction</span>): Parcel-wise delay
@@ -210,36 +279,57 @@ export function MlPredictionModule({
           </p>
         </div>
 
-        <select
-          aria-label="Select Corridor Project"
-          value={selectedProjectId || ''}
-          onChange={(e) => onSelectProject(e.target.value)}
-          className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
-        >
-          {projects.length === 0 ? (
-            <option value="">No projects available</option>
-          ) : (
-            projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.projectCode} — {p.primaryDistrict}
-              </option>
-            ))
-          )}
-        </select>
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx"
+            onChange={(e) => void handleWorkbookUpload(e)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={uploadingWorkbook}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 disabled:opacity-50 rounded-md"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>{uploadingWorkbook ? 'Uploading...' : 'Upload .xlsx to FastAPI'}</span>
+          </button>
 
-      <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-        <div className="text-xs text-amber-900 space-y-1 leading-relaxed">
-          <div className="font-semibold">
-            DEMO DATA NOTICE — Placeholder ML Outputs Only
-          </div>
-          <p>
-            {status?.notice ||
-              'Displayed delay durations, confidence scores, and SHAP attributions are synthetic demonstration placeholders until the Python FastAPI ML service is connected.'}
-          </p>
+          <CorridorProjectSelect
+            projects={projects}
+            backendProjectIds={backendProjectIds}
+            value={activeProjectId || ''}
+            onChange={handleProjectSelection}
+          />
         </div>
       </div>
+
+      {isLiveProject ? (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg flex items-start gap-3">
+          <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+          <div className="text-xs text-emerald-950 space-y-1 leading-relaxed">
+            <div className="font-semibold">
+              LIVE FASTAPI DATA — Showing Uploaded Parcel Predictions ({activeProjectId})
+            </div>
+            <p>{status?.notice}</p>
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-900 space-y-1 leading-relaxed">
+            <div className="font-semibold">
+              DEMO DATA NOTICE — Placeholder ML Outputs Only
+            </div>
+            <p>
+              {status?.notice ||
+                'Displayed delay durations, confidence scores, and SHAP attributions are synthetic demonstration placeholders until the Python FastAPI ML service is connected.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg flex items-start gap-2.5 text-xs text-slate-700">
         <ShieldCheck className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" />
@@ -265,7 +355,7 @@ export function MlPredictionModule({
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Scored Parcels</span>
-            <DemoDataBadge compact />
+            {isLiveProject ? <LiveBackendBadge compact /> : <DemoDataBadge compact />}
           </div>
           <div className="font-mono text-2xl font-semibold text-slate-900 mt-1 tabular-nums">
             {loading ? '—' : predictions.length}
@@ -274,18 +364,22 @@ export function MlPredictionModule({
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Avg. Simulated Delay</span>
-            <DemoDataBadge compact />
+            <span className="text-xs font-medium text-slate-500">
+              {isLiveProject ? 'Avg. Predicted Delay' : 'Avg. Simulated Delay'}
+            </span>
+            {isLiveProject ? <LiveBackendBadge compact /> : <DemoDataBadge compact />}
           </div>
           <div className="font-mono text-2xl font-semibold text-amber-700 mt-1 tabular-nums">
             {loading ? '—' : `${avgDelayWeeks} wks`}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Placeholder mock average</div>
+          <div className="text-xs text-slate-500 mt-1">
+            {isLiveProject ? 'Computed from FastAPI parcel delays' : 'Placeholder mock average'}
+          </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">High / Critical Risk</span>
-            <DemoDataBadge compact />
+            {isLiveProject ? <LiveBackendBadge compact /> : <DemoDataBadge compact />}
           </div>
           <div className="font-mono text-2xl font-semibold text-rose-700 mt-1 tabular-nums">
             {loading ? '—' : highCriticalCount}
@@ -344,7 +438,7 @@ export function MlPredictionModule({
               </div>
               <button
                 type="button"
-                disabled={!selectedProject || runningAdvisory}
+                disabled={!activeProjectId || runningAdvisory}
                 onClick={() => void handleRunAdvisory()}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 rounded-md"
               >
@@ -353,7 +447,7 @@ export function MlPredictionModule({
               </button>
             </div>
 
-            {advisory && selectedProject && (
+            {advisory && activeProjectId && (
               <div className="pt-3 border-t border-slate-200 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded">

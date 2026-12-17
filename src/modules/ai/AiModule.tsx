@@ -8,8 +8,9 @@ import {
   Send,
   Sparkles,
 } from 'lucide-react';
+import { CorridorProjectSelect, LiveBackendBadge } from '../../components/CorridorProjectSelect';
 import { DemoDataBadge } from '../../components/DemoDataBadge';
-import { aiService, listProjectDocuments } from '../../services';
+import { aiService, listBackendProjects, listProjectDocuments } from '../../services';
 import type {
   AIAnalysisResult,
   Document,
@@ -27,9 +28,9 @@ interface AiModuleProps {
 type AiTab = 'assistant' | 'document_ocr' | 'recommendations';
 
 const SAMPLE_QUERIES = [
-  'What are the main delay bottlenecks in this corridor?',
-  'Which documents still need verification?',
-  'Summarize active legal stays and court cases.',
+  'Why is project delayed and what are the delay reasons?',
+  'Dataset statistics and total delayed parcels',
+  'What actions do you recommend for this project?',
 ];
 
 export function AiModule({
@@ -40,6 +41,9 @@ export function AiModule({
 }: AiModuleProps) {
   const [activeTab, setActiveTab] = useState<AiTab>('assistant');
   const [statusNotice, setStatusNotice] = useState('');
+  const [serviceConfigured, setServiceConfigured] = useState(false);
+  const [backendProjectIds, setBackendProjectIds] = useState<string[]>([]);
+  const [liveProjectId, setLiveProjectId] = useState<string | null>(null);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [selectedDocId, setSelectedDocId] = useState('');
   const [queryText, setQueryText] = useState(SAMPLE_QUERIES[0]);
@@ -50,17 +54,42 @@ export function AiModule({
   const [runningOcr, setRunningOcr] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
+  const activeProjectId =
+    liveProjectId && backendProjectIds.includes(liveProjectId)
+      ? liveProjectId
+      : selectedProjectId;
+  const selectedProject = projects.find((p) => p.id === activeProjectId) || null;
+  const isLiveProject = Boolean(
+    serviceConfigured && activeProjectId && backendProjectIds.includes(activeProjectId),
+  );
 
   const loadAiWorkspace = useCallback(async () => {
     setError(null);
     try {
-      const svc = await aiService.getStatus();
+      const [svc, backendIds] = await Promise.all([
+        aiService.getStatus(),
+        listBackendProjects(),
+      ]);
       setStatusNotice(svc.notice);
-      if (selectedProject) {
+      setServiceConfigured(svc.configured);
+      setBackendProjectIds(backendIds);
+
+      const resolvedProjectId =
+        liveProjectId && backendIds.includes(liveProjectId)
+          ? liveProjectId
+          : !liveProjectId && backendIds.length > 0
+            ? backendIds[0]
+            : selectedProjectId;
+
+      if (resolvedProjectId && !liveProjectId && backendIds.includes(resolvedProjectId)) {
+        setLiveProjectId(resolvedProjectId);
+      }
+
+      if (resolvedProjectId) {
+        const isMockProject = projects.some((p) => p.id === resolvedProjectId);
         const [docs, recs] = await Promise.all([
-          listProjectDocuments(selectedProject.id),
-          aiService.getProjectRecommendations(selectedProject.id),
+          isMockProject ? listProjectDocuments(resolvedProjectId) : Promise.resolve([]),
+          aiService.getProjectRecommendations(resolvedProjectId),
         ]);
         setDocuments(docs);
         setSelectedDocId(docs[0]?.id || '');
@@ -73,7 +102,7 @@ export function AiModule({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load AI module.');
     }
-  }, [selectedProject]);
+  }, [liveProjectId, projects, selectedProjectId]);
 
   useEffect(() => {
     void loadAiWorkspace();
@@ -81,15 +110,24 @@ export function AiModule({
     setDocResult(null);
   }, [loadAiWorkspace]);
 
+  function handleProjectSelection(nextId: string) {
+    if (backendProjectIds.includes(nextId)) {
+      setLiveProjectId(nextId);
+      return;
+    }
+    setLiveProjectId(null);
+    onSelectProject(nextId);
+  }
+
   async function handleRunQuery(e?: FormEvent, customPrompt?: string) {
     if (e) e.preventDefault();
-    if (!selectedProject) return;
+    if (!activeProjectId) return;
     const text = (customPrompt ?? queryText).trim();
     if (text.length < 3) return;
     setRunningQuery(true);
     setError(null);
     try {
-      const res = await aiService.runNaturalLanguageQuery(selectedProject.id, text);
+      const res = await aiService.runNaturalLanguageQuery(activeProjectId, text);
       setNlResult(res.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Natural language query failed.');
@@ -123,7 +161,11 @@ export function AiModule({
             <h2 className="font-display text-lg font-semibold text-slate-900">
               AI Assistant, Document Intelligence &amp; Verification Support
             </h2>
-            <DemoDataBadge label="DEMO DATA · SIMULATED AI" />
+            {isLiveProject ? (
+              <LiveBackendBadge label="LIVE FASTAPI · AI SERVICE" />
+            ) : (
+              <DemoDataBadge label="DEMO DATA · SIMULATED AI" />
+            )}
           </div>
           <p className="text-sm text-slate-600 mt-0.5">
             Module 3 (<span className="font-mono text-xs">feature/ai</span>): Natural language corridor
@@ -131,32 +173,32 @@ export function AiModule({
           </p>
         </div>
 
-        <select
-          aria-label="Select Corridor Project"
-          value={selectedProjectId || ''}
-          onChange={(e) => onSelectProject(e.target.value)}
-          className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
-        >
-          {projects.length === 0 ? (
-            <option value="">No projects available</option>
-          ) : (
-            projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.projectCode} — {p.primaryDistrict}
-              </option>
-            ))
-          )}
-        </select>
+        <CorridorProjectSelect
+          projects={projects}
+          backendProjectIds={backendProjectIds}
+          value={activeProjectId || ''}
+          onChange={handleProjectSelection}
+        />
       </div>
 
-      <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-        <div className="text-xs text-amber-900 leading-relaxed">
-          <span className="font-semibold">DEMO DATA NOTICE: </span>
-          {statusNotice ||
-            'AI responses, OCR extractions, and recommendations are simulated locally for UI integration. Human officer sign-off is always required.'}
+      {isLiveProject ? (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg flex items-start gap-3">
+          <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+          <div className="text-xs text-emerald-950 leading-relaxed">
+            <span className="font-semibold">LIVE AI SERVICE ({activeProjectId}): </span>
+            {statusNotice}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-900 leading-relaxed">
+            <span className="font-semibold">DEMO DATA NOTICE: </span>
+            {statusNotice ||
+              'AI responses, OCR extractions, and recommendations are simulated locally for UI integration. Human officer sign-off is always required.'}
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-800">
@@ -226,7 +268,7 @@ export function AiModule({
             />
             <button
               type="submit"
-              disabled={!selectedProject || runningQuery}
+              disabled={!activeProjectId || runningQuery}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 rounded-md"
             >
               <Send className="w-3.5 h-3.5" />
@@ -238,9 +280,9 @@ export function AiModule({
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-900">
-                  Simulated Assistant Response
+                  {nlResult.isDemoData ? 'Simulated Assistant Response' : 'FastAPI AI Assistant Response'}
                 </span>
-                <DemoDataBadge compact />
+                {nlResult.isDemoData ? <DemoDataBadge compact /> : <LiveBackendBadge compact />}
               </div>
               <p className="text-sm text-slate-800 leading-relaxed">{nlResult.summary}</p>
               {nlResult.verificationChecks.map((chk) => (
@@ -381,7 +423,7 @@ export function AiModule({
               <h3 className="font-display text-base font-semibold text-slate-900">
                 AI-Generated Corridor Action Recommendations
               </h3>
-              <DemoDataBadge compact />
+              {isLiveProject ? <LiveBackendBadge compact /> : <DemoDataBadge compact />}
             </div>
           </div>
 
