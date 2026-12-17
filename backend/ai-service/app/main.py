@@ -20,6 +20,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .schemas.dataset_schema import DatasetSchema
+from .database.config import DatabaseSettings
+from .database.session import SessionLocal, verify_database_connection
+from .database.repositories import DatabaseConversationStore, DatabaseDatasetStore, DatabaseNotificationStore
 from .routes.dataset_routes import DatasetRoutes
 from .routes.analysis_routes import AnalysisRoutes
 from .routes.scheduling_routes import SchedulingRoutes
@@ -51,14 +54,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initialize data store (in-memory; replace with DB later)
-data_store = DatasetSchema()
-notification_store = NotificationStore()
+# Select persistent PostgreSQL repositories when DATABASE_URL is configured.
+# Without it, the existing in-memory adapter remains available for local tests.
+database_settings = DatabaseSettings.from_environment()
+if database_settings.url and SessionLocal is not None:
+    data_store = DatabaseDatasetStore(SessionLocal)
+    conversation_store = DatabaseConversationStore(SessionLocal)
+    notification_store = DatabaseNotificationStore(SessionLocal)
+else:
+    data_store = DatasetSchema()
+    conversation_store = None
+    notification_store = NotificationStore()
 data_store.notification_store = notification_store
 notification_service = NotificationService(data_store, notification_store=notification_store)
 
 # Register API routes with the application-lifetime data store.
 chat_service = ChatService(
+    conversation_store=conversation_store,
     chat_provider=ChatLLMProvider(build_llm_provider()),
     dataset_store=data_store,
 )

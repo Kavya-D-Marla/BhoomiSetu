@@ -64,6 +64,22 @@ class NotificationStore:
         self.audit.clear()
         self._send_locks.clear()
 
+    def find_matching(self, parcel_id: str, template: str, reasons: list[str], submitted: bool) -> list[NotificationDraft]:
+        return [
+            draft for draft in self.drafts.values()
+            if draft.parcel_id == parcel_id
+            and draft.message_template_version == template
+            and draft.reasons == reasons
+            and (draft.submission_timestamp is not None) == submitted
+        ]
+
+    def get_idempotency(self, key: str) -> NotificationDraft | None:
+        notification_id = self.idempotency.get(key)
+        return self.get(notification_id) if notification_id else None
+
+    def set_idempotency(self, notification_id: str, key: str) -> None:
+        self.idempotency[key] = notification_id
+
     def _snapshot(self, draft: NotificationDraft) -> None:
         self.audit.append(NotificationHistoryItem(
             notification_id=draft.notification_id,
@@ -185,22 +201,10 @@ class NotificationService:
         analysis = self.analysis.analyze_parcel(parcel)
         actions = [item.action for item in analysis.recommendations]
         if not new_communication:
-            existing = [
-                draft for draft in self.store.drafts.values()
-                if draft.parcel_id == parcel_id
-                and draft.message_template_version == TEMPLATE_VERSION
-                and draft.reasons == reasons
-                and draft.submission_timestamp is None
-            ]
+            existing = self.store.find_matching(parcel_id, TEMPLATE_VERSION, reasons, submitted=False)
             if existing:
                 return existing, [{"reason": "Existing unsubmitted drafts returned; use new_communication=true to initiate a new communication."}]
-            if any(
-                draft.parcel_id == parcel_id
-                and draft.message_template_version == TEMPLATE_VERSION
-                and draft.reasons == reasons
-                and draft.submission_timestamp is not None
-                for draft in self.store.drafts.values()
-            ):
+            if self.store.find_matching(parcel_id, TEMPLATE_VERSION, reasons, submitted=True):
                 return [], [{"reason": "This issue was already submitted; use new_communication=true to initiate a new communication."}]
         seen: set[str] = set()
         drafts: list[NotificationDraft] = []
@@ -271,6 +275,8 @@ class NotificationService:
         draft.approved_at = datetime.now(timezone.utc)
         draft.updated_at = draft.approved_at
         self.store.update(draft)
+        if hasattr(self.store, "record_approval"):
+            self.store.record_approval(draft.notification_id, officer_id, draft.approved_at)
         return draft
 
     async def send(
@@ -294,13 +300,11 @@ class NotificationService:
             raise NotificationError("Notification draft was not found.")
         if draft.approval_status != "approved" or not draft.approved_by_officer_id:
             raise NotificationError("Explicit authenticated officer approval is required before sending.")
-        existing_id = self.store.idempotency.get(idempotency_key)
-        if existing_id:
-            existing = self.store.get(existing_id)
-            if existing is not None and existing.notification_id != notification_id:
-                raise NotificationError("Idempotency-Key is already associated with another notification.")
-            if existing is not None:
-                return existing
+        existing = self.store.get_idempotency(idempotency_key)
+        if existing is not None and existing.notification_id != notification_id:
+            raise NotificationError("Idempotency-Key is already associated with another notification.")
+        if existing is not None:
+            return existing
         if draft.submission_timestamp is not None:
             raise NotificationError("This approved notification has already been submitted; create a new draft for a new communication.")
 
@@ -330,8 +334,10 @@ class NotificationService:
             draft.simulated = bool(demo_simulation)
         draft.submission_timestamp = datetime.now(timezone.utc)
         draft.updated_at = draft.submission_timestamp
-        self.store.idempotency[idempotency_key] = notification_id
+        self.store.set_idempotency(notification_id, idempotency_key)
         self.store.update(draft)
+        if hasattr(self.store, "record_delivery_event"):
+            self.store.record_delivery_event(draft.notification_id, draft.provider_reference_id, draft.delivery_status, draft.failure_reason)
         return draft
 
     def history(self, project_id: str) -> list[NotificationHistoryItem]:
@@ -366,4 +372,6 @@ class NotificationService:
         draft.failure_reason = failure_reason[:500] if failure_reason else None
         draft.updated_at = datetime.now(timezone.utc)
         self.store.update(draft)
+        if hasattr(self.store, "record_delivery_event"):
+            self.store.record_delivery_event(draft.notification_id, draft.provider_reference_id, draft.delivery_status, draft.failure_reason)
         return draft

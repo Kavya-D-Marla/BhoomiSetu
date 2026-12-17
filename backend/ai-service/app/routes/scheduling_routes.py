@@ -107,10 +107,12 @@ class SchedulingRoutes:
                 },
             ) from exc
 
-        self.dataset_store.scheduling_dependencies[project_id] = [
-            activity.model_dump() for activity in activities
-        ]
-        self.dataset_store.scheduling_results.pop(project_id, None)
+        normalized_payload = [activity.model_dump() for activity in activities]
+        if hasattr(self.dataset_store, "save_scheduling_dependencies"):
+            self.dataset_store.save_scheduling_dependencies(project_id, normalized_payload)
+        else:
+            self.dataset_store.scheduling_dependencies[project_id] = normalized_payload
+            self.dataset_store.scheduling_results.pop(project_id, None)
         return DependencyResponse(
             success=True,
             project_id=project_id,
@@ -153,7 +155,10 @@ class SchedulingRoutes:
                     "warnings": self._validation_detail(exc),
                 },
             ) from exc
-        self.dataset_store.scheduling_results[project_id] = schedule.model_dump()
+        if hasattr(self.dataset_store, "save_scheduling_result"):
+            self.dataset_store.save_scheduling_result(project_id, schedule.model_dump())
+        else:
+            self.dataset_store.scheduling_results[project_id] = schedule.model_dump()
         return ScheduleResponse(
             success=True,
             project_id=project_id,

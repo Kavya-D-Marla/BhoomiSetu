@@ -1,4 +1,4 @@
-# BhoomiSetu AI Service – Phase 6
+# BhoomiSetu AI Service – Phase 7A
 
 FastAPI backend for the AI module of the BhoomiSetu Land Acquisition Planning
 and Delay Prediction System.
@@ -22,6 +22,7 @@ AI module (Phases 1 through 6). It handles:
 - Privacy-safe officer-approved SMS and email notification workflow
 - Configurable SMTP and SMS gateway provider adapters
 - Notification audit history and provider webhook handling
+- PostgreSQL persistence through SQLAlchemy 2.x and Alembic
 - REST API endpoints for dataset, analysis, scheduling, chat, reports, and notifications
 
 The service runs independently from the React frontend and communicates via
@@ -46,7 +47,40 @@ Required packages:
 - `pydantic`
 - `anthropic` (optional at runtime; included for the configured LLM provider)
 - `reportlab` (PDF generation)
+- `SQLAlchemy` 2.x
+- `alembic`
+- `psycopg` 3 with binary driver
 - `pytest` (for tests)
+
+### Configure PostgreSQL
+
+Copy `.env.example` to `.env` and set a PostgreSQL URL. Do not commit `.env`:
+
+```text
+DATABASE_URL=postgresql+psycopg://username:password@localhost:5432/bhoomisetu
+DATABASE_ECHO=false
+```
+
+With `DATABASE_URL` configured, the application uses the SQLAlchemy-backed
+repositories and reloads the latest successful dataset, schedules, conversations,
+and notifications from PostgreSQL on startup. Without it, the legacy in-memory
+adapter is used for local unit tests only.
+
+Apply the version-controlled Alembic migration without dropping existing data:
+
+```bash
+cd backend/ai-service
+alembic upgrade head
+```
+
+Create a new migration after a model change:
+
+```bash
+alembic revision --autogenerate -m "describe schema change"
+alembic upgrade head
+```
+
+Never use a destructive reset command against shared or production databases.
 
 ### Start the server
 
@@ -216,6 +250,18 @@ backend/ai-service/
 │       ├── chat_routes.py
 │       ├── report_routes.py
 │       └── notification_routes.py
+├── app/database/
+│   ├── config.py
+│   ├── session.py
+│   └── repositories.py
+├── app/models/
+│   ├── __init__.py
+│   └── models.py
+├── alembic.ini
+├── alembic/
+│   ├── env.py
+│   ├── script.py.mako
+│   └── versions/0001_initial_phase7a.py
 ├── data/uploads/          # Preserved runtime workbooks; ignored by Git
 ├── tests/
 │   ├── test_dataset_cleaning.py
@@ -224,7 +270,8 @@ backend/ai-service/
 │   ├── test_scheduling.py
 │   ├── test_chat.py
 │   ├── test_reports.py
-│   └── test_notifications.py
+│   ├── test_notifications.py
+│   └── test_database.py
 ├── requirements.txt
 └── README.md
 ```
@@ -382,6 +429,31 @@ PDF reports include a BhoomiSetu title, report type, project/parcel ID,
 generation date, summary tables, delay explanations, recommendations,
 scheduling tables when available, scope notes, and page numbers.
 
+## Phase 7A PostgreSQL Persistence
+
+The database layer is under `app/database/`, SQLAlchemy models are under
+`app/models/`, and the initial Alembic migration is under
+`alembic/versions/0001_initial_phase7a.py`.
+
+Tables include:
+
+- `datasets`, `projects`, `parcels`, `landowners`, `parcel_landowners`
+- `scheduling_activities`, `activity_dependencies`, `scheduling_results`
+- `conversations`, `conversation_messages`
+- `notifications`, `notification_approvals`, `notification_delivery_events`
+
+Dataset import writes the dataset metadata, normalized projects, unique parcels,
+landowners, and parcel-landowner links in one transaction. Scheduling writes use
+transactional repository methods. Notification approval, provider submission
+state, idempotency key, and delivery events are persisted when the database
+repository is active. Existing Phase 1–6 services continue consuming their
+normalized dictionary/Pydantic shapes; persistence is behind repository
+interfaces rather than duplicated business logic.
+
+`data/uploads/` still stores original Excel files on the application filesystem.
+For production, use durable object storage or a managed volume and add its
+retention policy separately.
+
 ## Phase 6 Notifications
 
 Notification sending is a real-provider architecture, not a fake success
@@ -457,16 +529,36 @@ Notification storage is process-local and is cleared when a new dataset is
 uploaded. Replace `NotificationStore` with the project database before
 production deployment.
 
+## Database Tests and Limitations
+
+Run the normal suite with:
+
+```bash
+python -m pytest tests/ -v
+```
+
+`tests/test_database.py` contains PostgreSQL-specific connection, model, and
+fresh-repository persistence tests. It skips when `TEST_DATABASE_URL` or
+`DATABASE_URL` is not configured and reachable; SQLite is not substituted, so a
+skip must not be reported as PostgreSQL success. For isolated testing, set
+`TEST_DATABASE_URL` to a dedicated test database and run Alembic against that
+database before the tests.
+
+The current environment used for implementation had no configured
+`DATABASE_URL`, so live PostgreSQL connection and restart persistence could not
+be verified here.
+
 ## Out of Scope
 
-Phase 6 does not include:
+Phase 7A does not include:
 
+- Phase 7B authentication integration
+- Phase 7C frontend integration
 - Document upload or OCR
 - Document verification or intelligence
-- Report generation changes
 - Frontend redesign
 - GIS or ML module changes
-- Phase 7 work
+- Phase 8 work
 
 ## Phase 6 Verification Limitation
 

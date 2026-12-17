@@ -194,7 +194,9 @@ class DatasetRoutes:
             if self.on_dataset_changed is not None:
                 self.on_dataset_changed()
             notification_store = getattr(self.dataset_store, "notification_store", None)
-            if notification_store is not None:
+            # Preserve database-backed notification history across dataset uploads;
+            # only clear the legacy process-local draft store used by the no-DB adapter.
+            if notification_store is not None and hasattr(notification_store, "drafts"):
                 notification_store.clear()
 
         return DatasetUploadResponse(

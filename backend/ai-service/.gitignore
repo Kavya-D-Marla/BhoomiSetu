@@ -4,6 +4,8 @@ __pycache__/
 .coverage
 .venv/
 .env
+.env.*
+!.env.example
 
 # Uploaded workbooks are runtime data and should not be committed.
 data/uploads/
