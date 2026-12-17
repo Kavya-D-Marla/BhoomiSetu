@@ -1,16 +1,23 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardCheck, Plus } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardCheck,
+  Compass,
+  MapPin,
+  Sparkles,
+} from 'lucide-react';
 import {
   INTERSECTION_STATUS_LABELS,
   type AcquisitionProject,
   type IntersectionStatus,
   type KarnatakaDistrictInfo,
-  type LandType,
   type ParcelRecord,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
-  createParcel,
   updateParcelStatus,
   verifyParcelFieldMeasurements,
 } from '../services';
@@ -24,6 +31,7 @@ interface ParcelsPanelProps {
   parcels: ParcelRecord[];
   loadingParcels: boolean;
   onParcelsChanged: () => Promise<void>;
+  onNavigateToGis?: (tab?: 'corridor' | 'road_division' | 'synthetic_generator' | 'map') => void;
 }
 
 export function ParcelsPanel({
@@ -34,25 +42,12 @@ export function ParcelsPanel({
   parcels,
   loadingParcels,
   onParcelsChanged,
+  onNavigateToGis,
 }: ParcelsPanelProps) {
   const { userProfile, can } = useAuth();
-  const [showAddForm, setShowAddForm] = useState(false);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
-  const defaultDist = districts.find(
-    (d) => d.name.toLowerCase() === selectedProject?.primaryDistrict.toLowerCase(),
-  );
 
-  const [surveyNumber, setSurveyNumber] = useState('');
-  const [village, setVillage] = useState('');
-  const [taluk, setTaluk] = useState('');
-  const [district, setDistrict] = useState(selectedProject?.primaryDistrict || 'Mandya');
-  const [landType, setLandType] = useState<LandType>('agricultural');
-  const [totalAreaSqM, setTotalAreaSqM] = useState('4500');
-  const [affectedAreaSqM, setAffectedAreaSqM] = useState('1250');
-  const [lat, setLat] = useState(String(defaultDist?.centerLat ?? 12.5218));
-  const [lng, setLng] = useState(String(defaultDist?.centerLng ?? 76.8951));
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
@@ -65,7 +60,6 @@ export function ParcelsPanel({
     useState<IntersectionStatus>('field_verified');
   const [savingVerify, setSavingVerify] = useState(false);
 
-  const canAddParcel = can('parcels', 'create');
   const canVerifySurvey = can('parcels', 'verify') || can('parcels', 'update');
   const canUpdateAcquisition = can('acquisition', 'update');
 
@@ -78,41 +72,6 @@ export function ParcelsPanel({
       parcel.intersectionStatus === 'gis_candidate' ? 'field_verified' : parcel.intersectionStatus,
     );
     setError(null);
-  }
-
-  async function handleAddParcel(e: FormEvent) {
-    e.preventDefault();
-    if (!selectedProject || !userProfile) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await createParcel(
-        selectedProject.id,
-        {
-          surveyNumber,
-          village,
-          taluk,
-          district,
-          landType,
-          totalAreaSqM: Number(totalAreaSqM),
-          affectedAreaSqM: Number(affectedAreaSqM),
-          intersectionStatus: 'gis_candidate',
-          lat: Number(lat),
-          lng: Number(lng),
-          isSyntheticDemo: selectedProject.isSyntheticDemo,
-        },
-        userProfile,
-      );
-      await onParcelsChanged();
-      setShowAddForm(false);
-      setSurveyNumber('');
-      setVillage('');
-      setTaluk('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save land parcel.');
-    } finally {
-      setSaving(false);
-    }
   }
 
   async function handleSubmitSurveyVerification(e: FormEvent) {
@@ -193,17 +152,49 @@ export function ParcelsPanel({
             )}
           </select>
 
-          {canAddParcel && selectedProject && (
+          {onNavigateToGis && selectedProject && (
             <button
               type="button"
-              onClick={() => setShowAddForm((v) => !v)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-md transition-colors whitespace-nowrap shrink-0"
+              onClick={() => onNavigateToGis('road_division')}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
-              <Plus className="w-4 h-4" />
-              <span>{showAddForm ? 'Cancel' : 'Add Candidate Parcel'}</span>
+              <Compass className="w-4 h-4" />
+              <span>Corridor Division in GIS</span>
             </button>
           )}
         </div>
+      </div>
+
+      <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border border-emerald-200 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 bg-emerald-700 text-white rounded-lg shadow-xs shrink-0 mt-0.5 md:mt-0">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Automated Road Corridor Parcel Division
+              </h3>
+              <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300">
+                Zero Manual Data Entry
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
+              Parcels are automatically divided along the road alignment from start to end with sequential parcel numbers (<span className="font-mono font-semibold text-emerald-800">PCL-001</span>, <span className="font-mono font-semibold text-emerald-800">PCL-002</span>, ...), precise polygon areas (m², ha, acres), and all 21 ML predictive features without manual data entry.
+            </p>
+          </div>
+        </div>
+        {onNavigateToGis && (
+          <button
+            type="button"
+            onClick={() => onNavigateToGis('road_division')}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg shadow-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+          >
+            <Compass className="w-4 h-4" />
+            <span>Open GIS Alignment &amp; Generator</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       {error && (
@@ -211,161 +202,6 @@ export function ParcelsPanel({
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
-      )}
-
-      {showAddForm && canAddParcel && selectedProject && (
-        <form
-          onSubmit={(e) => void handleAddParcel(e)}
-          className="bg-white border border-slate-200 rounded-lg p-6 space-y-4"
-        >
-          <h3 className="font-display text-base font-semibold text-slate-900">
-            Record GIS Candidate Parcel for {selectedProject.projectCode}
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label htmlFor="p-survey" className="block text-xs font-medium text-slate-700 mb-1">
-                Survey Number
-              </label>
-              <input
-                id="p-survey"
-                type="text"
-                required
-                placeholder="SYN-112/4"
-                value={surveyNumber}
-                onChange={(e) => setSurveyNumber(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label htmlFor="p-village" className="block text-xs font-medium text-slate-700 mb-1">
-                Village
-              </label>
-              <input
-                id="p-village"
-                type="text"
-                required
-                value={village}
-                onChange={(e) => setVillage(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label htmlFor="p-taluk" className="block text-xs font-medium text-slate-700 mb-1">
-                Taluk
-              </label>
-              <input
-                id="p-taluk"
-                type="text"
-                required
-                value={taluk}
-                onChange={(e) => setTaluk(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label htmlFor="p-district" className="block text-xs font-medium text-slate-700 mb-1">
-                District
-              </label>
-              <input
-                id="p-district"
-                type="text"
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label htmlFor="p-land" className="block text-xs font-medium text-slate-700 mb-1">
-                Land Classification
-              </label>
-              <select
-                id="p-land"
-                value={landType}
-                onChange={(e) => setLandType(e.target.value as LandType)}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md"
-              >
-                <option value="agricultural">Agricultural</option>
-                <option value="residential">Residential</option>
-                <option value="commercial">Commercial</option>
-                <option value="forest">Forest</option>
-                <option value="government">Government</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="p-tot" className="block text-xs font-medium text-slate-700 mb-1">
-                Total Area (sq.m)
-              </label>
-              <input
-                id="p-tot"
-                type="number"
-                min="1"
-                required
-                value={totalAreaSqM}
-                onChange={(e) => setTotalAreaSqM(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label htmlFor="p-aff" className="block text-xs font-medium text-slate-700 mb-1">
-                Affected Area (sq.m)
-              </label>
-              <input
-                id="p-aff"
-                type="number"
-                min="0"
-                required
-                value={affectedAreaSqM}
-                onChange={(e) => setAffectedAreaSqM(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label htmlFor="p-lat" className="block text-xs font-medium text-slate-700 mb-1">
-                  Lat (11–19)
-                </label>
-                <input
-                  id="p-lat"
-                  type="number"
-                  step="0.0001"
-                  min="11"
-                  max="19"
-                  required
-                  value={lat}
-                  onChange={(e) => setLat(e.target.value)}
-                  className="w-full px-2 py-2 text-sm font-mono border border-slate-300 rounded-md"
-                />
-              </div>
-              <div>
-                <label htmlFor="p-lng" className="block text-xs font-medium text-slate-700 mb-1">
-                  Lng (73–79)
-                </label>
-                <input
-                  id="p-lng"
-                  type="number"
-                  step="0.0001"
-                  min="73"
-                  max="79"
-                  required
-                  value={lng}
-                  onChange={(e) => setLng(e.target.value)}
-                  className="w-full px-2 py-2 text-sm font-mono border border-slate-300 rounded-md"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 rounded-md"
-            >
-              {saving ? 'Recording...' : 'Save GIS Candidate Parcel'}
-            </button>
-          </div>
-        </form>
       )}
 
       {verifyingParcel && canVerifySurvey && selectedProject && (
@@ -491,23 +327,36 @@ export function ParcelsPanel({
             Select or create a corridor project to view parcel records.
           </div>
         ) : parcels.length === 0 ? (
-          <div className="p-8 text-center space-y-2">
+          <div className="p-8 text-center space-y-3">
+            <div className="inline-flex p-3 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-200">
+              <MapPin className="w-6 h-6" />
+            </div>
             <p className="text-sm font-medium text-slate-900">
               No land parcels recorded for {selectedProject.projectCode}
             </p>
-            <p className="text-xs text-slate-500">
-              Add GIS candidate parcels to track affected area and field verification.
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Parcels are generated automatically from the road corridor geometry from start to end without manual form entry.
             </p>
+            {onNavigateToGis && (
+              <button
+                type="button"
+                onClick={() => onNavigateToGis('road_division')}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-md shadow-xs transition-colors cursor-pointer"
+              >
+                <Compass className="w-4 h-4" />
+                <span>Generate Corridor Parcels in GIS</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                  <th className="py-3 px-4">Survey No.</th>
+                  <th className="py-3 px-4">Parcel / Survey No.</th>
                   <th className="py-3 px-4">Village / Taluk / District</th>
                   <th className="py-3 px-4">Land Type</th>
-                  <th className="py-3 px-4 text-right">Affected / Total (sq.m)</th>
+                  <th className="py-3 px-4 text-right">Affected / Total Area</th>
                   <th className="py-3 px-4">Verification &amp; Survey Flags</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -518,10 +367,17 @@ export function ParcelsPanel({
                     parcel.totalAreaSqM > 0
                       ? ((parcel.affectedAreaSqM / parcel.totalAreaSqM) * 100).toFixed(1)
                       : '0.0';
+                  const ha = parcel.areaHectares ?? (parcel.affectedAreaSqM / 10000);
+                  const acres = parcel.areaAcres ?? (parcel.affectedAreaSqM / 4046.8564224);
                   return (
                     <tr key={parcel.id} className="hover:bg-slate-50">
                       <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">
-                        {parcel.surveyNumber}
+                        {parcel.parcelNumber ? (
+                          <div className="inline-block px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-1">
+                            {parcel.parcelNumber}
+                          </div>
+                        ) : null}
+                        <div>{parcel.surveyNumber}</div>
                         {parcel.isSyntheticDemo && (
                           <div className="font-sans font-normal text-amber-700 mt-0.5">Synthetic</div>
                         )}
@@ -534,8 +390,13 @@ export function ParcelsPanel({
                       </td>
                       <td className="py-3 px-4 text-xs capitalize text-slate-700">{parcel.landType}</td>
                       <td className="py-3 px-4 text-right font-mono text-xs text-slate-900 tabular-nums">
-                        {parcel.affectedAreaSqM.toLocaleString()} / {parcel.totalAreaSqM.toLocaleString()}{' '}
-                        <span className="text-slate-500">({pct}%)</span>
+                        <div>
+                          {parcel.affectedAreaSqM.toLocaleString()} / {parcel.totalAreaSqM.toLocaleString()} sq.m{' '}
+                          <span className="text-slate-500">({pct}%)</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-sans mt-0.5">
+                          {ha.toFixed(2)} ha · {acres.toFixed(2)} acres
+                        </div>
                         {parcel.verifiedMeasurementSqM !== undefined && (
                           <div className="text-emerald-800 font-sans text-[11px] mt-0.5">
                             Field verified: {parcel.verifiedMeasurementSqM.toLocaleString()} sq.m

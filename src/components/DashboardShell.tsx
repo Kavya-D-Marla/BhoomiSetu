@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AiModule } from '../modules/ai';
-import { GisModule } from '../modules/gis';
+import { GisModule, type GisTab } from '../modules/gis';
 import { MlPredictionModule } from '../modules/ml-prediction';
 import { gisService, listProjectParcels, listProjects } from '../services';
 import {
@@ -120,6 +120,7 @@ const ROLE_PRIMARY_ACTION: Record<
 export function DashboardShell() {
   const { currentUser, userProfile, can, signOutUser } = useAuth();
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
+  const [activeGisTab, setActiveGisTab] = useState<GisTab>('corridor');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [projects, setProjects] = useState<Project[]>([]);
@@ -629,6 +630,7 @@ export function DashboardShell() {
               selectedProjectId={selectedProjectId}
               onSelectProject={(id) => setSelectedProjectId(id)}
               parcels={parcels}
+              initialTab={activeGisTab}
               onOpenProjectDetails={(id) => {
                 setSelectedProjectId(id);
                 setActiveNav('project_details');
@@ -636,6 +638,11 @@ export function DashboardShell() {
               onOpenParcels={(id) => {
                 setSelectedProjectId(id);
                 setActiveNav('parcels');
+              }}
+              onParcelsSaved={() => {
+                if (selectedProjectId) {
+                  void loadParcels(selectedProjectId);
+                }
               }}
             />
           )}
@@ -649,6 +656,10 @@ export function DashboardShell() {
               parcels={parcels}
               loadingParcels={loadingParcels}
               onParcelsChanged={() => loadParcels(selectedProjectId)}
+              onNavigateToGis={(tab = 'road_division') => {
+                setActiveGisTab(tab);
+                setActiveNav('gis');
+              }}
             />
           )}
 

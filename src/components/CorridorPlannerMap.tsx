@@ -103,12 +103,12 @@ export function CorridorPlannerMap({
       const lng = Number(ev.latlng.lng.toFixed(6));
 
       if (
-        lat < FIELD_BOUNDS.karnatakaLatMin ||
-        lat > FIELD_BOUNDS.karnatakaLatMax ||
-        lng < FIELD_BOUNDS.karnatakaLngMin ||
-        lng > FIELD_BOUNDS.karnatakaLngMax
+        lat < FIELD_BOUNDS.indiaLatMin ||
+        lat > FIELD_BOUNDS.indiaLatMax ||
+        lng < FIELD_BOUNDS.indiaLngMin ||
+        lng > FIELD_BOUNDS.indiaLngMax
       ) {
-        setMapNotice('Selected point lies outside Karnataka geographic boundaries (Lat 11–19, Lng 73–79).');
+        setMapNotice('Selected point lies outside Indian national geographic boundaries.');
         return;
       }
 
@@ -206,12 +206,12 @@ export function CorridorPlannerMap({
           const newLat = Number(pos.lat.toFixed(6));
           const newLng = Number(pos.lng.toFixed(6));
           if (
-            newLat < FIELD_BOUNDS.karnatakaLatMin ||
-            newLat > FIELD_BOUNDS.karnatakaLatMax ||
-            newLng < FIELD_BOUNDS.karnatakaLngMin ||
-            newLng > FIELD_BOUNDS.karnatakaLngMax
+            newLat < FIELD_BOUNDS.indiaLatMin ||
+            newLat > FIELD_BOUNDS.indiaLatMax ||
+            newLng < FIELD_BOUNDS.indiaLngMin ||
+            newLng > FIELD_BOUNDS.indiaLngMax
           ) {
-            setMapNotice('Dragged vertex outside Karnataka bounds; reverted to previous coordinate.');
+            setMapNotice('Dragged vertex outside Indian national bounds; reverted to previous coordinate.');
             marker.setLatLng([pt.lat, pt.lng]);
             return;
           }
@@ -271,8 +271,8 @@ export function CorridorPlannerMap({
     const center = mapRef.current?.getCenter();
     const baseLat = center ? Number(center.lat.toFixed(6)) : initialCenter.lat;
     const baseLng = center ? Number(center.lng.toFixed(6)) : initialCenter.lng;
-    const safeLat = Math.min(FIELD_BOUNDS.karnatakaLatMax - 0.1, Math.max(FIELD_BOUNDS.karnatakaLatMin + 0.1, baseLat));
-    const safeLng = Math.min(FIELD_BOUNDS.karnatakaLngMax - 0.1, Math.max(FIELD_BOUNDS.karnatakaLngMin + 0.1, baseLng));
+    const safeLat = Math.min(FIELD_BOUNDS.indiaLatMax - 0.1, Math.max(FIELD_BOUNDS.indiaLatMin + 0.1, baseLat));
+    const safeLng = Math.min(FIELD_BOUNDS.indiaLngMax - 0.1, Math.max(FIELD_BOUNDS.indiaLngMin + 0.1, baseLng));
 
     onPointsChange([
       { lat: Number((safeLat - 0.015).toFixed(6)), lng: Number((safeLng - 0.02).toFixed(6)) },

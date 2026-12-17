@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
+  dispatchProjectToMlModel,
   gisService,
   saveCorridorGeometry,
   saveRoadConfiguration,
@@ -230,9 +231,13 @@ export function RoadConfigForm({
         userProfile,
       );
 
+      const mlRes = await dispatchProjectToMlModel(project.id, 'corridor_generate');
       await onCorridorGenerated();
+      const mlSummary = mlRes.data
+        ? ` Sent 21 highway features to ML model (${mlRes.data.delayStatus}: ${mlRes.data.predictedDelayDays ?? 0} days).`
+        : '';
       setNotice(
-        `Corridor polygon saved: ${generated.proposedAreaHectares} ha total proposed footprint (${generated.additionalLandHectares} ha additional land required).`,
+        `Corridor polygon saved: ${generated.proposedAreaHectares} ha total proposed footprint (${generated.additionalLandHectares} ha additional land required).${mlSummary}`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to generate corridor polygon.');

@@ -383,10 +383,19 @@ export async function createProject(input: CreateProjectInput, actor: Officer): 
     corridorName,
     highwayNumber,
     primaryDistrict,
+    districtsCoveredCount:
+      input.districtsCoveredCount && input.districtsCoveredCount > 0
+        ? Math.round(input.districtsCoveredCount)
+        : 1,
     taluk: input.taluk ? sanitizeText(input.taluk, 80) : undefined,
     village: input.village ? sanitizeText(input.village, 80) : undefined,
     description: input.description ? sanitizeText(input.description, 500) : undefined,
+    acquisitionStartDate: input.acquisitionStartDate || nowIso.slice(0, 10),
     targetCompletionDate: input.targetCompletionDate || undefined,
+    plannedDurationDays:
+      input.plannedDurationDays && input.plannedDurationDays > 0
+        ? Math.round(input.plannedDurationDays)
+        : undefined,
     responsibleOfficerUid: input.responsibleOfficerUid || actor.uid,
     responsibleOfficerName: input.responsibleOfficerName || actor.displayName,
     totalLengthKm: lengthKm,
@@ -441,10 +450,19 @@ export async function updateProjectDetails(
   proj.corridorName = sanitizeText(updates.corridorName, 140);
   proj.highwayNumber = sanitizeText(updates.highwayNumber, 40);
   proj.primaryDistrict = sanitizeText(updates.primaryDistrict, FIELD_BOUNDS.maxDistrictLength);
+  if (updates.districtsCoveredCount !== undefined) {
+    proj.districtsCoveredCount = Math.max(1, Math.round(updates.districtsCoveredCount));
+  }
   proj.taluk = updates.taluk !== undefined ? sanitizeText(updates.taluk, 80) : proj.taluk;
   proj.village = updates.village !== undefined ? sanitizeText(updates.village, 80) : proj.village;
   proj.description = updates.description !== undefined ? sanitizeText(updates.description, 500) : proj.description;
+  if (updates.acquisitionStartDate !== undefined) {
+    proj.acquisitionStartDate = updates.acquisitionStartDate;
+  }
   proj.targetCompletionDate = updates.targetCompletionDate ?? proj.targetCompletionDate;
+  if (updates.plannedDurationDays !== undefined) {
+    proj.plannedDurationDays = updates.plannedDurationDays > 0 ? Math.round(updates.plannedDurationDays) : undefined;
+  }
   proj.responsibleOfficerUid = updates.responsibleOfficerUid ?? proj.responsibleOfficerUid;
   proj.responsibleOfficerName = updates.responsibleOfficerName ?? proj.responsibleOfficerName;
   proj.totalLengthKm = Number(updates.totalLengthKm);
@@ -678,12 +696,12 @@ export async function createParcel(
     throw new Error('Affected area cannot exceed total parcel area.');
   }
   if (
-    input.lat < FIELD_BOUNDS.karnatakaLatMin ||
-    input.lat > FIELD_BOUNDS.karnatakaLatMax ||
-    input.lng < FIELD_BOUNDS.karnatakaLngMin ||
-    input.lng > FIELD_BOUNDS.karnatakaLngMax
+    input.lat < FIELD_BOUNDS.indiaLatMin ||
+    input.lat > FIELD_BOUNDS.indiaLatMax ||
+    input.lng < FIELD_BOUNDS.indiaLngMin ||
+    input.lng > FIELD_BOUNDS.indiaLngMax
   ) {
-    throw new Error('Coordinates must fall within Karnataka geographic bounds (Lat 11–19, Lng 73–79).');
+    throw new Error('Coordinates must fall within Indian national geographic bounds (Lat 6.5–37.5, Lng 68–97.5).');
   }
 
   const store = getMockStore();
@@ -692,6 +710,11 @@ export async function createParcel(
   store.parcels.push({
     id,
     projectId,
+    parcelNumber: input.parcelNumber ? sanitizeText(input.parcelNumber, 30) : undefined,
+    highwayId: input.highwayId ? sanitizeText(input.highwayId, 50) : undefined,
+    areaHectares: input.areaHectares !== undefined ? Number(input.areaHectares) : undefined,
+    areaAcres: input.areaAcres !== undefined ? Number(input.areaAcres) : undefined,
+    mlFeatures: input.mlFeatures,
     surveyNumber: sanitizeText(input.surveyNumber, 60),
     village: sanitizeText(input.village, 80),
     taluk: sanitizeText(input.taluk, 80),
@@ -700,10 +723,22 @@ export async function createParcel(
     totalAreaSqM: Number(input.totalAreaSqM),
     affectedAreaSqM: Number(input.affectedAreaSqM),
     intersectionStatus: input.intersectionStatus,
-    riskScore: input.landType === 'forest' ? 85 : input.landType === 'commercial' ? 68 : 42,
+    boundaryMismatchFlag: input.boundaryMismatchFlag,
+    surveyVerificationNotes: input.surveyVerificationNotes ? sanitizeText(input.surveyVerificationNotes, 500) : undefined,
+    verifiedMeasurementSqM: input.verifiedMeasurementSqM !== undefined ? Number(input.verifiedMeasurementSqM) : undefined,
+    riskScore: input.riskScore ?? (input.landType === 'forest' ? 85 : input.landType === 'commercial' ? 68 : 42),
     lat: Number(input.lat),
     lng: Number(input.lng),
     isSyntheticDemo: input.isSyntheticDemo,
+    landownerName: input.landownerName ? sanitizeText(input.landownerName, 100) : undefined,
+    polygonRing: input.polygonRing,
+    chainageStartM: input.chainageStartM !== undefined ? Number(input.chainageStartM) : undefined,
+    chainageEndM: input.chainageEndM !== undefined ? Number(input.chainageEndM) : undefined,
+    corridorSide: input.corridorSide,
+    estimatedCompensationINR: input.estimatedCompensationINR !== undefined ? Number(input.estimatedCompensationINR) : undefined,
+    delayDays: input.delayDays !== undefined ? Number(input.delayDays) : undefined,
+    delayStatus: input.delayStatus,
+    riskCategory: input.riskCategory,
     createdBy: actor.uid,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -718,6 +753,91 @@ export async function createParcel(
   );
 
   return id;
+}
+
+export async function createParcelsBulk(
+  projectId: string,
+  inputs: CreateParcelInput[],
+  actor: Officer,
+  options?: { replaceExisting?: boolean },
+): Promise<string[]> {
+  if (!inputs.length) return [];
+
+  const store = getMockStore();
+  const project = store.projects.find((p) => p.id === projectId);
+  const nowIso = new Date().toISOString();
+  const createdIds: string[] = [];
+
+  // When replaceExisting is true (e.g. regenerating corridor parcels),
+  // cleanly remove previously generated parcels for this project to prevent duplicates
+  if (options?.replaceExisting) {
+    store.parcels = store.parcels.filter((p) => p.projectId !== projectId);
+  }
+
+  for (const input of inputs) {
+    if (input.totalAreaSqM > 0 && input.affectedAreaSqM > input.totalAreaSqM) {
+      throw new Error(`Affected area cannot exceed total parcel area for Sy. No. ${input.surveyNumber}.`);
+    }
+    if (
+      input.lat < FIELD_BOUNDS.indiaLatMin ||
+      input.lat > FIELD_BOUNDS.indiaLatMax ||
+      input.lng < FIELD_BOUNDS.indiaLngMin ||
+      input.lng > FIELD_BOUNDS.indiaLngMax
+    ) {
+      throw new Error(`Coordinates for Sy. No. ${input.surveyNumber} must fall within Indian national bounds.`);
+    }
+
+    const id = generateDemoId('parcel');
+    createdIds.push(id);
+
+    store.parcels.push({
+      id,
+      projectId,
+      parcelNumber: input.parcelNumber ? sanitizeText(input.parcelNumber, 30) : undefined,
+      highwayId: input.highwayId ? sanitizeText(input.highwayId, 50) : undefined,
+      areaHectares: input.areaHectares !== undefined ? Number(input.areaHectares) : undefined,
+      areaAcres: input.areaAcres !== undefined ? Number(input.areaAcres) : undefined,
+      mlFeatures: input.mlFeatures,
+      surveyNumber: sanitizeText(input.surveyNumber, 60),
+      village: sanitizeText(input.village, 80),
+      taluk: sanitizeText(input.taluk, 80),
+      district: sanitizeText(input.district, 80),
+      landType: input.landType,
+      totalAreaSqM: Number(input.totalAreaSqM),
+      affectedAreaSqM: Number(input.affectedAreaSqM),
+      intersectionStatus: input.intersectionStatus,
+      boundaryMismatchFlag: input.boundaryMismatchFlag,
+      surveyVerificationNotes: input.surveyVerificationNotes ? sanitizeText(input.surveyVerificationNotes, 500) : undefined,
+      verifiedMeasurementSqM: input.verifiedMeasurementSqM !== undefined ? Number(input.verifiedMeasurementSqM) : undefined,
+      riskScore: input.riskScore ?? (input.landType === 'forest' ? 85 : input.landType === 'commercial' ? 68 : 42),
+      lat: Number(input.lat),
+      lng: Number(input.lng),
+      isSyntheticDemo: input.isSyntheticDemo,
+      landownerName: input.landownerName ? sanitizeText(input.landownerName, 100) : undefined,
+      polygonRing: input.polygonRing,
+      chainageStartM: input.chainageStartM !== undefined ? Number(input.chainageStartM) : undefined,
+      chainageEndM: input.chainageEndM !== undefined ? Number(input.chainageEndM) : undefined,
+      corridorSide: input.corridorSide,
+      estimatedCompensationINR: input.estimatedCompensationINR !== undefined ? Number(input.estimatedCompensationINR) : undefined,
+      delayDays: input.delayDays !== undefined ? Number(input.delayDays) : undefined,
+      delayStatus: input.delayStatus,
+      riskCategory: input.riskCategory,
+      createdBy: actor.uid,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+
+  persistMockStore();
+
+  await recordAuditLog(
+    actor,
+    'PARCELS_BULK_CREATED',
+    `projects/${projectId}/parcels`,
+    `Generated and saved ${createdIds.length} corridor parcels for project ${project?.title ?? projectId}.${options?.replaceExisting ? ' (Replaced prior generated parcels)' : ''}`,
+  );
+
+  return createdIds;
 }
 
 export async function verifyParcelFieldMeasurements(

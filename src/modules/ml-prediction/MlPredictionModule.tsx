@@ -10,10 +10,12 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { DemoDataBadge } from '../../components/DemoDataBadge';
+import { HighwayMlDispatchCard } from '../../components/HighwayMlDispatchCard';
 import { useAuth } from '../../context/AuthContext';
-import { mlService } from '../../services';
+import { dispatchProjectToMlModel, mlService } from '../../services';
 import type {
   DelayPrediction,
+  HighwayMlPredictionRecord,
   MlDatasetRecord,
   MlDelayAdvisoryResponse,
   MlServiceStatus,
@@ -51,6 +53,8 @@ export function MlPredictionModule({
   const [predictions, setPredictions] = useState<DelayPrediction[]>([]);
   const [selectedPredictionId, setSelectedPredictionId] = useState<string | null>(null);
   const [advisory, setAdvisory] = useState<MlDelayAdvisoryResponse | null>(null);
+  const [latestHighwayPred, setLatestHighwayPred] = useState<HighwayMlPredictionRecord | null>(null);
+  const [syncingHighwayMl, setSyncingHighwayMl] = useState(false);
   const [evaluations, setEvaluations] = useState<ModelEvaluationMetric[]>([]);
   const [datasets, setDatasets] = useState<MlDatasetRecord[]>([]);
   const [riskFilter, setRiskFilter] = useState<'all' | RiskLevel>('all');
@@ -87,13 +91,18 @@ export function MlPredictionModule({
       setDatasets(dsRows);
 
       if (selectedProject) {
-        const predRes = await mlService.getProjectPredictions(selectedProject.id);
+        const [predRes, highwayPred] = await Promise.all([
+          mlService.getProjectPredictions(selectedProject.id),
+          mlService.getLatestHighwayPrediction(selectedProject.id),
+        ]);
         const predList = predRes.data || [];
         setPredictions(predList);
         setSelectedPredictionId(predList[0]?.id ?? null);
+        setLatestHighwayPred(highwayPred);
       } else {
         setPredictions([]);
         setSelectedPredictionId(null);
+        setLatestHighwayPred(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load ML prediction workspace.');
@@ -126,6 +135,23 @@ export function MlPredictionModule({
       setError(err instanceof Error ? err.message : 'Delay advisory check failed.');
     } finally {
       setRunningAdvisory(false);
+    }
+  }
+
+  async function handleSyncHighwayFeatures() {
+    if (!selectedProject) return;
+    setSyncingHighwayMl(true);
+    setError(null);
+    try {
+      const res = await dispatchProjectToMlModel(selectedProject.id, 'manual');
+      if (res.data) {
+        setLatestHighwayPred(res.data);
+      }
+      setNotice('Dispatched 21 highway-level features to ML model.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to dispatch 21 highway features.');
+    } finally {
+      setSyncingHighwayMl(false);
     }
   }
 
@@ -326,6 +352,12 @@ export function MlPredictionModule({
 
       {activeTab === 'predictions' && (
         <div className="space-y-6">
+          <HighwayMlDispatchCard
+            record={latestHighwayPred}
+            dispatching={syncingHighwayMl}
+            onManualSync={selectedProject ? handleSyncHighwayFeatures : undefined}
+          />
+
           {/* Corridor Delay Advisory Trigger */}
           <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">

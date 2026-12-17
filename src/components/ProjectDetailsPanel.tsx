@@ -21,6 +21,7 @@ import {
   type AcquisitionStage,
   type AlignmentRecord,
   type CorridorGeometryRecord,
+  type HighwayMlPredictionRecord,
   type KarnatakaDistrictInfo,
   type LatLngPoint,
   type ProjectType,
@@ -30,14 +31,17 @@ import {
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
+  dispatchProjectToMlModel,
   getProjectRoadConfiguration,
   listOfficers,
   listProjectAlignments,
   listProjectCorridorGeometries,
+  mlService,
   saveProjectAlignment,
   updateProjectDetails,
 } from '../services';
 import { CorridorPlannerMap } from './CorridorPlannerMap';
+import { HighwayMlDispatchCard } from './HighwayMlDispatchCard';
 import { RoadConfigForm } from './RoadConfigForm';
 
 interface ProjectDetailsPanelProps {
@@ -109,6 +113,8 @@ export function ProjectDetailsPanel({
   const [savedSnapshotJson, setSavedSnapshotJson] = useState('[]');
   const [savingAlignment, setSavingAlignment] = useState(false);
   const [showCorridorGeoJson, setShowCorridorGeoJson] = useState(false);
+  const [latestMlPrediction, setLatestMlPrediction] = useState<HighwayMlPredictionRecord | null>(null);
+  const [dispatchingMl, setDispatchingMl] = useState(false);
 
   // Metadata edit drawer
   const [editingMeta, setEditingMeta] = useState(false);
@@ -116,12 +122,14 @@ export function ProjectDetailsPanel({
   const [editType, setEditType] = useState<ProjectType>('highway_expansion');
   const [editState, setEditState] = useState('Karnataka');
   const [editDistrict, setEditDistrict] = useState('');
+  const [editDistrictsCovered, setEditDistrictsCovered] = useState('1');
   const [editTaluk, setEditTaluk] = useState('');
   const [editVillage, setEditVillage] = useState('');
   const [editHighway, setEditHighway] = useState('');
   const [editCorridor, setEditCorridor] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editTargetDate, setEditTargetDate] = useState('');
+  const [editPlannedDays, setEditPlannedDays] = useState('365');
   const [editOfficerUid, setEditOfficerUid] = useState('');
   const [editStage, setEditStage] = useState<AcquisitionStage>('planning');
   const [editRisk, setEditRisk] = useState<RiskLevel>('medium');
@@ -134,14 +142,16 @@ export function ProjectDetailsPanel({
       setLoadingGis(true);
       setGisError(null);
       try {
-        const [alignRows, configRow, corridorRows] = await Promise.all([
+        const [alignRows, configRow, corridorRows, mlPred] = await Promise.all([
           listProjectAlignments(project.id),
           getProjectRoadConfiguration(project.id),
           listProjectCorridorGeometries(project.id),
+          mlService.getLatestHighwayPrediction(project.id),
         ]);
         setAlignments(alignRows);
         setRoadConfig(configRow);
         setCorridors(corridorRows);
+        setLatestMlPrediction(mlPred);
 
         if (alignRows.length > 0) {
           const target =
@@ -222,12 +232,14 @@ export function ProjectDetailsPanel({
     setEditType(project.projectType);
     setEditState(project.state || 'Karnataka');
     setEditDistrict(project.primaryDistrict);
+    setEditDistrictsCovered(String(project.districtsCoveredCount ?? 1));
     setEditTaluk(project.taluk || '');
     setEditVillage(project.village || '');
     setEditHighway(project.highwayNumber);
     setEditCorridor(project.corridorName);
     setEditDesc(project.description || '');
     setEditTargetDate(project.targetCompletionDate || '');
+    setEditPlannedDays(String(project.plannedDurationDays ?? 365));
     setEditOfficerUid(project.responsibleOfficerUid || userProfile?.uid || '');
     setEditStage(project.acquisitionStage);
     setEditRisk(project.riskLevel);
@@ -253,10 +265,12 @@ export function ProjectDetailsPanel({
           corridorName: editCorridor,
           highwayNumber: editHighway,
           primaryDistrict: editDistrict,
+          districtsCoveredCount: Number(editDistrictsCovered) || 1,
           taluk: editTaluk,
           village: editVillage,
           description: editDesc,
           targetCompletionDate: editTargetDate,
+          plannedDurationDays: Number(editPlannedDays) || undefined,
           responsibleOfficerUid: officer?.uid || project.responsibleOfficerUid,
           responsibleOfficerName:
             officer?.displayName || project.responsibleOfficerName || userProfile.displayName,
@@ -295,11 +309,31 @@ export function ProjectDetailsPanel({
       );
       setActiveAlignmentId(result.id);
       setSavedSnapshotJson(JSON.stringify(draftPoints));
+      const mlRes = await dispatchProjectToMlModel(project.id, 'alignment_save');
+      if (mlRes.data) {
+        setLatestMlPrediction(mlRes.data);
+      }
       await Promise.all([onProjectsChanged(), loadCorridorData(result.id)]);
     } catch (err) {
       setGisError(err instanceof Error ? err.message : 'Unable to save road alignment.');
     } finally {
       setSavingAlignment(false);
+    }
+  }
+
+  async function handleManualMlSync() {
+    if (!project) return;
+    setDispatchingMl(true);
+    setGisError(null);
+    try {
+      const mlRes = await dispatchProjectToMlModel(project.id, 'manual');
+      if (mlRes.data) {
+        setLatestMlPrediction(mlRes.data);
+      }
+    } catch (err) {
+      setGisError(err instanceof Error ? err.message : 'Unable to dispatch 21 highway features to ML model.');
+    } finally {
+      setDispatchingMl(false);
     }
   }
 
@@ -620,6 +654,28 @@ export function ProjectDetailsPanel({
                   value={editTargetDate}
                   onChange={(e) => setEditTargetDate(e.target.value)}
                   className="w-full px-3 py-1.5 border border-slate-300 rounded-md text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Districts Covered</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="31"
+                  value={editDistrictsCovered}
+                  onChange={(e) => setEditDistrictsCovered(e.target.value)}
+                  className="w-full px-3 py-1.5 font-mono border border-slate-300 rounded-md text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Planned Duration (Days)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="3650"
+                  value={editPlannedDays}
+                  onChange={(e) => setEditPlannedDays(e.target.value)}
+                  className="w-full px-3 py-1.5 font-mono border border-slate-300 rounded-md text-sm"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -968,6 +1024,12 @@ export function ProjectDetailsPanel({
               </div>
             )}
           </section>
+
+          <HighwayMlDispatchCard
+            record={latestMlPrediction}
+            dispatching={dispatchingMl}
+            onManualSync={handleManualMlSync}
+          />
         </>
       )}
     </div>
