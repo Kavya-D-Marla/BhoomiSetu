@@ -107,3 +107,6 @@ async def health_check():
     """Health check endpoint."""
     return {"status": "healthy", "service": "ai-service"}
 
+
+from app.parcel_ml import router as parcel_router
+app.include_router(parcel_router)

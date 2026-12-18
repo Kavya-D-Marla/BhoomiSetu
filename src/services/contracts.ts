@@ -60,6 +60,7 @@ export interface IMlPredictionService {
     projectCode: string,
     features: HighwayMlFeatures,
     triggerSource: HighwayMlTriggerSource,
+    parcels?: Parcel[],
   ): Promise<ApiResponse<HighwayMlPredictionRecord>>;
   getLatestHighwayPrediction(projectId: string): Promise<HighwayMlPredictionRecord | null>;
   listDatasets(): Promise<MlDatasetRecord[]>;

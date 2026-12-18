@@ -5,6 +5,7 @@ import {
   type AcquisitionStage,
   type ApiResponse,
   type DelayPrediction,
+  type Parcel,
   type HighwayMlFeatures,
   type HighwayMlPredictionRecord,
   type HighwayMlTriggerSource,
@@ -163,7 +164,7 @@ export const mlService: IMlPredictionService = {
       isDemonstrationMock: true,
       modelAccuracyClaimed: false,
       notice:
-        'DEMO DATA MODE: Python FastAPI ML service is not connected (VITE_ML_API_BASE_URL is blank). Capturing 21-feature highway payloads and displaying simulated predictions.',
+        'AI backend unavailable. Predictions use demo data when live inference is unavailable.',
     };
   },
 
@@ -376,18 +377,39 @@ export const mlService: IMlPredictionService = {
     projectCode: string,
     features: HighwayMlFeatures,
     triggerSource: HighwayMlTriggerSource,
+    parcels?: Parcel[],
   ): Promise<ApiResponse<HighwayMlPredictionRecord>> {
     const store = getMockStore();
     const mlApiBaseUrl = import.meta.env.VITE_ML_API_BASE_URL?.trim().replace(/\/$/, '');
     const sentAt = new Date().toISOString();
 
-    if (mlApiBaseUrl) {
-      const endpointUrl = `${mlApiBaseUrl}/predict`;
+    // Keep the optional external highway model's aggregate contract intact.
+    const rows = mlApiBaseUrl ? [] : (parcels ?? []).flatMap(p => {
+      const f = p.mlFeatures;
+      if (!f || f.total_parcels !== 1) return [];
+      return [{
+        district: p.district,
+        land_area_acres: f.total_land_area_acres,
+        land_type: p.landType[0].toUpperCase() + p.landType.slice(1),
+        number_of_owners: f.total_landowners,
+        ownership_record_issue: f.ownership_record_issue_count,
+        compensation_dispute: f.compensation_dispute_count,
+        alignment_or_boundary_objection: f.alignment_objection_count,
+        pending_objections_at_prediction: f.pending_objections_at_prediction,
+        pending_court_cases_at_prediction: f.pending_court_cases_at_prediction,
+        elapsed_days_at_prediction: f.elapsed_days_at_prediction,
+        survey_status_at_prediction: f.survey_completed_by_prediction ? 'Completed' : 'Pending',
+        compensation_status_at_prediction: f.compensation_completed_by_prediction ? 'Completed' : 'Pending',
+        planned_duration_days: f.planned_duration_days,
+      }];
+    });
+    if (mlApiBaseUrl || rows.length) {
+      const endpointUrl = mlApiBaseUrl ? `${mlApiBaseUrl}/predict` : `${API_BASE_URL}/api/ml/parcels`;
       try {
         const response = await fetch(endpointUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(features),
+          body: JSON.stringify(mlApiBaseUrl ? features : rows),
         });
         if (!response.ok) {
           throw new Error(`ML API responded with HTTP ${response.status}`);
@@ -425,7 +447,9 @@ export const mlService: IMlPredictionService = {
                 ? raw.confidence_score
                 : undefined,
           endpointUrl,
-          notice: `Sent 21 highway features to ML model at ${endpointUrl}.`,
+          notice: rows.length
+            ? `Maximum parcel delay across ${rows.length} of ${parcels?.length} parcels. ${raw.delayed_count} predicted delayed. Uses generated GIS attributes.`
+            : `Sent 21 highway features to ML model at ${endpointUrl}.`,
           sentAt,
         };
         store.highwayMlPredictions = [

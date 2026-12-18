@@ -46,5 +46,5 @@ export async function dispatchProjectToMlModel(
     compensationRecords,
   });
 
-  return mlService.predictHighwayDelay(project.id, project.projectCode, features, triggerSource);
+  return mlService.predictHighwayDelay(project.id, project.projectCode, features, triggerSource, parcels);
 }
