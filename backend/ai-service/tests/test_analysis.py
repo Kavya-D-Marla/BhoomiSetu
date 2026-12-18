@@ -233,3 +233,27 @@ def test_analysis_endpoints_report_not_found_without_mutating_dataset():
     assert parcel.json()["success"] is False
     assert project.json()["success"] is False
     assert recommendations.json()["success"] is False
+
+
+def test_ml_export_to_ai_recommendations():
+    from pathlib import Path
+
+    workbook = (Path(__file__).resolve().parents[3] / "ml-development" /
+                "outputs" / "delayed_landowners_predicted.xlsx")
+    rows = pd.read_excel(workbook, nrows=10)
+    first = rows.iloc[0]
+    api = new_client()
+    upload_rows(api, rows.to_dict("records"))
+
+    project = api.post(f"/api/ai/analysis/project/{first.project_id}")
+    assert project.status_code == 200
+    assert project.json()["analysis"]["delayed_unique_parcels"] > 0
+
+    parcel = api.post(f"/api/ai/analysis/parcel/{first.parcel_id}")
+    assert parcel.status_code == 200
+    assert parcel.json()["analysis"]["parcel_id"] == first.parcel_id
+
+    result = api.get(f"/api/ai/analysis/recommendations/{first.parcel_id}")
+    assert result.status_code == 200
+    assert result.json()["project_id"] == first.project_id
+    assert result.json()["recommendations"]
