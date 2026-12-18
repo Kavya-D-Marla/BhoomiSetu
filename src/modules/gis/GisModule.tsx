@@ -15,7 +15,8 @@ interface GisModuleProps {
   parcels: Parcel[];
   onOpenProjectDetails: (projectId: string) => void;
   onOpenParcels: (projectId: string) => void;
-  onParcelsSaved?: () => void;
+  onParcelsSaved?: (savedProjectId?: string) => void;
+  onProjectsChanged?: () => Promise<void> | void;
   initialTab?: GisTab;
 }
 
@@ -30,6 +31,7 @@ export function GisModule({
   onOpenProjectDetails,
   onOpenParcels,
   onParcelsSaved,
+  onProjectsChanged,
   initialTab,
 }: GisModuleProps) {
   const [activeTab, setActiveTab] = useState<GisTab>(initialTab || 'corridor');
@@ -170,7 +172,11 @@ export function GisModule({
           projects={projects}
           activeProjectId={selectedProjectId}
           onSelectProject={onSelectProject}
-          onParcelsSaved={onParcelsSaved}
+          onProjectsChanged={onProjectsChanged}
+          onParcelsSaved={(savedProjectId) => {
+            void loadProjectMapData();
+            onParcelsSaved?.(savedProjectId);
+          }}
         />
       )}
 

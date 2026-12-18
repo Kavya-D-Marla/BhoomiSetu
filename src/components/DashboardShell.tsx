@@ -639,9 +639,11 @@ export function DashboardShell() {
                 setSelectedProjectId(id);
                 setActiveNav('parcels');
               }}
-              onParcelsSaved={() => {
-                if (selectedProjectId) {
-                  void loadParcels(selectedProjectId);
+              onProjectsChanged={loadProjectsAndDistricts}
+              onParcelsSaved={(savedProjectId) => {
+                const projectIdToLoad = savedProjectId || selectedProjectId;
+                if (projectIdToLoad) {
+                  void loadParcels(projectIdToLoad);
                 }
               }}
             />

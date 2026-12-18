@@ -157,8 +157,20 @@ export function AdditionalLandParcelMap({ project, alignment, corridor, parcels 
     });
 
     if (bounds.isValid()) map.fitBounds(bounds.pad(0.12), { maxZoom: 15, animate: false });
-    requestAnimationFrame(() => map.invalidateSize());
-    setTimeout(() => map.invalidateSize(), 150);
+    const animId = requestAnimationFrame(() => {
+      if (mapRef.current) {
+        try { map.invalidateSize(); } catch {}
+      }
+    });
+    const timerId = setTimeout(() => {
+      if (mapRef.current) {
+        try { map.invalidateSize(); } catch {}
+      }
+    }, 150);
+    return () => {
+      cancelAnimationFrame(animId);
+      clearTimeout(timerId);
+    };
   }, [hasAlignment, alignment, corridor, project, projectParcels]);
 
   if (!alignment || alignment.points.length < 2) {
