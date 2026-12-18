@@ -18,6 +18,7 @@ import {
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
+  dispatchProjectToMlModel,
   updateParcelStatus,
   verifyParcelFieldMeasurements,
 } from '../services';
@@ -91,6 +92,7 @@ export function ParcelsPanel({
         },
         userProfile,
       );
+      await dispatchProjectToMlModel(selectedProject.id, 'corridor_generate');
       await onParcelsChanged();
       setVerifyingParcel(null);
     } catch (err) {
@@ -113,6 +115,7 @@ export function ParcelsPanel({
         userProfile,
         parcel.intersectionStatus,
       );
+      await dispatchProjectToMlModel(selectedProject.id, 'corridor_generate');
       await onParcelsChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update parcel status.');

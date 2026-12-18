@@ -618,6 +618,15 @@ export const RoadCorridorParcelMap: React.FC<RoadCorridorParcelMapProps> = ({
         resolvedExistingRow =
           newProjectType === 'new_road' ? 0 : Math.min(Math.max(0, newExistingRowMeters), proposedRowMeters);
 
+        const distinctDistrictsCount = Math.max(
+          1,
+          new Set(
+            [activeStretch.district, ...divisionResult.parcels.map((p) => p.district)]
+              .map((d) => d.trim().toLowerCase())
+              .filter(Boolean),
+          ).size,
+        );
+
         resolvedProjectId = await createProject(
           {
             projectCode: sanitizedCode.length >= 3 ? sanitizedCode : `${sanitizedCode}-GIS`,
@@ -627,7 +636,7 @@ export const RoadCorridorParcelMap: React.FC<RoadCorridorParcelMapProps> = ({
             corridorName: activeStretch.name,
             highwayNumber: activeStretch.highwayNumber,
             primaryDistrict: activeStretch.district,
-            districtsCoveredCount: 1,
+            districtsCoveredCount: distinctDistrictsCount,
             totalLengthKm: Math.max(0.2, Math.min(2000, divisionResult.totalLengthKm)),
             existingRowMeters: resolvedExistingRow,
             proposedRowMeters,
@@ -701,6 +710,7 @@ export const RoadCorridorParcelMap: React.FC<RoadCorridorParcelMapProps> = ({
         areaHectares: p.areaHectares,
         areaAcres: p.areaAcres,
         intersectionStatus: 'gis_candidate' as const,
+        boundaryMismatchFlag: p.boundaryMismatch,
         riskScore: p.riskScore,
         lat: p.centroid.lat,
         lng: p.centroid.lng,

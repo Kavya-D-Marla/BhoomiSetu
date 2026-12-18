@@ -152,7 +152,16 @@ export function buildHighwayMlFeatures({
       distinctOwnerKeys.add(`${parcel.id}:${parcel.landownerName}`);
     }
   }
-  const totalLandowners = distinctOwnerKeys.size;
+  const parcelMlOwnerSum = parcels.reduce(
+    (sum, p) => sum + Math.max(0, Math.round(p.mlFeatures?.total_landowners ?? 0)),
+    0,
+  );
+  const totalLandowners =
+    landowners.length > 0
+      ? distinctOwnerKeys.size
+      : parcelMlOwnerSum > 0
+        ? Math.max(distinctOwnerKeys.size, parcelMlOwnerSum)
+        : distinctOwnerKeys.size;
 
   // Land type shares (0..1 fractions matching Highway_Level)
   const landWeights = {
@@ -196,14 +205,21 @@ export function buildHighwayMlFeatures({
         )
       : 0;
 
-  // Issue & objection counts
+  // Issue & objection counts (combine explicit registry records with generated parcel ML attributes)
   const mismatchParcelIds = new Set(
     parcels.filter((p) => p.boundaryMismatchFlag).map((p) => p.id),
   );
   const ownershipObjectionsOutsideMismatch = objections.filter(
     (o) => o.objectionCategory === 'ownership' && (!o.parcelId || !mismatchParcelIds.has(o.parcelId)),
   ).length;
-  const ownershipRecordIssueCount = mismatchParcelIds.size + ownershipObjectionsOutsideMismatch;
+  const parcelMlOwnershipIssues = parcels.reduce(
+    (sum, p) => sum + Math.max(0, Math.round(p.mlFeatures?.ownership_record_issue_count ?? 0)),
+    0,
+  );
+  const ownershipRecordIssueCount = Math.max(
+    mismatchParcelIds.size + ownershipObjectionsOutsideMismatch,
+    parcelMlOwnershipIssues,
+  );
 
   const disputedCompParcelIds = new Set(
     compensationRecords
@@ -220,50 +236,108 @@ export function buildHighwayMlFeatures({
       o.objectionCategory === 'valuation' &&
       (!o.parcelId || !disputedCompParcelIds.has(o.parcelId)),
   ).length;
-  const compensationDisputeCount =
-    disputedCompParcelIds.size + compLegalOutside + valuationObjectionsOutside;
+  const parcelMlCompDisputes = parcels.reduce(
+    (sum, p) => sum + Math.max(0, Math.round(p.mlFeatures?.compensation_dispute_count ?? 0)),
+    0,
+  );
+  const compensationDisputeCount = Math.max(
+    disputedCompParcelIds.size + compLegalOutside + valuationObjectionsOutside,
+    parcelMlCompDisputes,
+  );
 
-  const alignmentObjectionCount = objections.filter(
-    (o) => o.objectionCategory !== 'ownership' && o.objectionCategory !== 'valuation',
-  ).length;
+  const parcelMlAlignmentObjections = parcels.reduce(
+    (sum, p) => sum + Math.max(0, Math.round(p.mlFeatures?.alignment_objection_count ?? 0)),
+    0,
+  );
+  const alignmentObjectionCount = Math.max(
+    objections.filter(
+      (o) => o.objectionCategory !== 'ownership' && o.objectionCategory !== 'valuation',
+    ).length,
+    parcelMlAlignmentObjections,
+  );
 
-  const pendingObjectionsAtPrediction = objections.filter(
-    (o) => o.status === 'open' || o.status === 'under_review',
-  ).length;
+  const parcelMlPendingObjections = parcels.reduce(
+    (sum, p) => sum + Math.max(0, Math.round(p.mlFeatures?.pending_objections_at_prediction ?? 0)),
+    0,
+  );
+  const pendingObjectionsAtPrediction = Math.max(
+    objections.filter((o) => o.status === 'open' || o.status === 'under_review').length,
+    parcelMlPendingObjections,
+  );
 
-  const pendingCourtCasesAtPrediction = legalCases.filter(
-    (l) => l.clearanceStatus !== 'cleared',
-  ).length;
+  const parcelMlCourtCases = parcels.reduce(
+    (sum, p) => sum + Math.max(0, Math.round(p.mlFeatures?.pending_court_cases_at_prediction ?? 0)),
+    0,
+  );
+  const pendingCourtCasesAtPrediction = Math.max(
+    legalCases.filter((l) => l.clearanceStatus !== 'cleared').length,
+    parcelMlCourtCases,
+  );
 
   // Timeline & progress metrics
   const startDate =
     parseDateSafe(project.acquisitionStartDate) ||
     parseDateSafe(project.createdAt) ||
     referenceDate;
-  const elapsedDaysAtPrediction = diffDays(startDate, referenceDate);
+  const calendarElapsedDays = diffDays(startDate, referenceDate);
+  const parcelsWithElapsed = parcels.filter(
+    (p) => typeof p.mlFeatures?.elapsed_days_at_prediction === 'number',
+  );
+  const elapsedDaysAtPrediction =
+    calendarElapsedDays > 0
+      ? calendarElapsedDays
+      : parcelsWithElapsed.length > 0
+        ? Math.round(
+            parcelsWithElapsed.reduce(
+              (sum, p) => sum + (p.mlFeatures?.elapsed_days_at_prediction ?? 0),
+              0,
+            ) / parcelsWithElapsed.length,
+          )
+        : 0;
 
+  const verifiedParcelsCount = parcels.filter(
+    (p) => p.intersectionStatus !== 'gis_candidate',
+  ).length;
+  const parcelsWithSurveyPct = parcels.filter(
+    (p) => typeof p.mlFeatures?.survey_progress_pct_at_prediction === 'number',
+  );
   const surveyProgressPct =
     parcels.length > 0
-      ? Number(
-          (
-            (parcels.filter((p) => p.intersectionStatus !== 'gis_candidate').length /
-              parcels.length) *
-            100
-          ).toFixed(1),
-        )
+      ? verifiedParcelsCount > 0 || parcelsWithSurveyPct.length === 0
+        ? Number(((verifiedParcelsCount / parcels.length) * 100).toFixed(1))
+        : Number(
+            (
+              parcelsWithSurveyPct.reduce(
+                (sum, p) => sum + (p.mlFeatures?.survey_progress_pct_at_prediction ?? 0),
+                0,
+              ) / parcelsWithSurveyPct.length
+            ).toFixed(1),
+          )
       : estimateSurveyPctFromStage(project.acquisitionStage);
 
   const surveyCompletedByPrediction: 0 | 1 = surveyProgressPct >= 100 ? 1 : 0;
 
+  const parcelsWithCompPct = parcels.filter(
+    (p) => typeof p.mlFeatures?.compensation_progress_pct_at_prediction === 'number',
+  );
   let compensationProgressPct: number;
   if (compensationRecords.length > 0) {
     const completedComp = compensationRecords.filter(
       (c) => c.paymentStatus === 'approved' || c.paymentStatus === 'disbursed',
     ).length;
     compensationProgressPct = Number(((completedComp / compensationRecords.length) * 100).toFixed(1));
-  } else if (parcels.length > 0) {
+  } else if (parcels.some((p) => p.intersectionStatus === 'acquired')) {
     const acquiredCount = parcels.filter((p) => p.intersectionStatus === 'acquired').length;
     compensationProgressPct = Number(((acquiredCount / parcels.length) * 100).toFixed(1));
+  } else if (parcelsWithCompPct.length > 0) {
+    compensationProgressPct = Number(
+      (
+        parcelsWithCompPct.reduce(
+          (sum, p) => sum + (p.mlFeatures?.compensation_progress_pct_at_prediction ?? 0),
+          0,
+        ) / parcelsWithCompPct.length
+      ).toFixed(1),
+    );
   } else {
     compensationProgressPct = estimateCompensationPctFromStage(project.acquisitionStage);
   }
@@ -271,10 +345,16 @@ export function buildHighwayMlFeatures({
   const compensationCompletedByPrediction: 0 | 1 = compensationProgressPct >= 100 ? 1 : 0;
 
   const targetDate = parseDateSafe(project.targetCompletionDate);
+  const parcelMlPlannedDays = parcels.reduce(
+    (maxDays, p) => Math.max(maxDays, Math.round(p.mlFeatures?.planned_duration_days ?? 0)),
+    0,
+  );
   const derivedPlannedDays =
     targetDate && targetDate.getTime() > startDate.getTime()
       ? diffDays(startDate, targetDate)
-      : 365;
+      : parcelMlPlannedDays > 0
+        ? parcelMlPlannedDays
+        : 365;
   const plannedDurationDays = Math.max(
     1,
     project.plannedDurationDays && project.plannedDurationDays > 0
