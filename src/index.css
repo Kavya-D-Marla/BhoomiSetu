@@ -26,3 +26,21 @@
   font-family: var(--font-sans);
   z-index: 1;
 }
+
+/* Crisp permanent Leaflet tooltips for parcel numbers on GIS map */
+.bhoomisetu-parcel-number-label {
+  background: rgba(15, 23, 42, 0.85) !important;
+  border: 1px solid rgba(59, 130, 246, 0.4) !important;
+  color: #f8fafc !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  font-family: var(--font-mono) !important;
+  padding: 2px 6px !important;
+  border-radius: 4px !important;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.3) !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+}
+.bhoomisetu-parcel-number-label::before {
+  display: none !important;
+}

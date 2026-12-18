@@ -11,6 +11,9 @@ import type {
   ExpansionDirection,
   GISAnalysisResult,
   GisServiceStatus,
+  HighwayMlFeatures,
+  HighwayMlPredictionRecord,
+  HighwayMlTriggerSource,
   KarnatakaDistrictInfo,
   LandType,
   Landowner,
@@ -52,6 +55,13 @@ export interface IMlPredictionService {
     riskLevel: RiskLevel;
     acquisitionStage: AcquisitionStage;
   }): Promise<MlDelayAdvisoryResponse>;
+  predictHighwayDelay(
+    projectId: string,
+    projectCode: string,
+    features: HighwayMlFeatures,
+    triggerSource: HighwayMlTriggerSource,
+  ): Promise<ApiResponse<HighwayMlPredictionRecord>>;
+  getLatestHighwayPrediction(projectId: string): Promise<HighwayMlPredictionRecord | null>;
   listDatasets(): Promise<MlDatasetRecord[]>;
   createDataset(
     input: {
@@ -142,10 +152,13 @@ export type CreateProjectInput = {
   corridorName: string;
   highwayNumber: string;
   primaryDistrict: string;
+  districtsCoveredCount?: number;
   taluk?: string;
   village?: string;
   description?: string;
+  acquisitionStartDate?: string;
   targetCompletionDate?: string;
+  plannedDurationDays?: number;
   responsibleOfficerUid?: string;
   responsibleOfficerName?: string;
   totalLengthKm: number;
@@ -157,6 +170,14 @@ export type CreateProjectInput = {
 };
 
 export type CreateParcelInput = {
+  parcelNumber?: string;
+  highwayId?: string;
+  areaHectares?: number;
+  areaAcres?: number;
+  mlFeatures?: HighwayMlFeatures;
+  boundaryMismatchFlag?: boolean;
+  surveyVerificationNotes?: string;
+  verifiedMeasurementSqM?: number;
   surveyNumber: string;
   village: string;
   taluk: string;
@@ -168,6 +189,16 @@ export type CreateParcelInput = {
   lat: number;
   lng: number;
   isSyntheticDemo: boolean;
+  landownerName?: string;
+  riskScore?: number;
+  polygonRing?: LatLngPoint[];
+  chainageStartM?: number;
+  chainageEndM?: number;
+  corridorSide?: 'LHS' | 'RHS' | 'CENTER';
+  estimatedCompensationINR?: number;
+  delayDays?: number;
+  delayStatus?: string;
+  riskCategory?: string;
 };
 
 export type CreateDocumentInput = {

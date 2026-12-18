@@ -54,12 +54,14 @@ export function ProjectsPanel({
   const [projectType, setProjectType] = useState<ProjectType>('highway_expansion');
   const [stateName, setStateName] = useState('Karnataka');
   const [primaryDistrict, setPrimaryDistrict] = useState('Tumakuru');
+  const [districtsCoveredCount, setDistrictsCoveredCount] = useState('1');
   const [taluk, setTaluk] = useState('');
   const [village, setVillage] = useState('');
   const [corridorName, setCorridorName] = useState('');
   const [highwayNumber, setHighwayNumber] = useState('NH-48');
   const [description, setDescription] = useState('');
   const [targetCompletionDate, setTargetCompletionDate] = useState('');
+  const [plannedDurationDays, setPlannedDurationDays] = useState('365');
   const [responsibleOfficerUid, setResponsibleOfficerUid] = useState('');
   const [totalLengthKm, setTotalLengthKm] = useState('12.5');
   const [existingRowMeters, setExistingRowMeters] = useState('30');
@@ -155,10 +157,12 @@ export function ProjectsPanel({
           corridorName,
           highwayNumber,
           primaryDistrict,
+          districtsCoveredCount: Number(districtsCoveredCount) || 1,
           taluk,
           village,
           description,
           targetCompletionDate,
+          plannedDurationDays: Number(plannedDurationDays) || undefined,
           responsibleOfficerUid: matchedOfficer.uid,
           responsibleOfficerName: matchedOfficer.displayName,
           totalLengthKm: Number(totalLengthKm),
@@ -175,11 +179,13 @@ export function ProjectsPanel({
       setShowCreateForm(false);
       setProjectCode(generateProjectCode(primaryDistrict));
       setTitle('');
+      setDistrictsCoveredCount('1');
       setCorridorName('');
       setTaluk('');
       setVillage('');
       setDescription('');
       setTargetCompletionDate('');
+      setPlannedDurationDays('365');
       onOpenProjectDetails(newId);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to create project.');
@@ -400,6 +406,36 @@ export function ProjectsPanel({
                 value={targetCompletionDate}
                 onChange={(e) => setTargetCompletionDate(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="proj-districts-count" className="block text-xs font-medium text-slate-700 mb-1">
+                Districts Covered Count
+              </label>
+              <input
+                id="proj-districts-count"
+                type="number"
+                min="1"
+                max="31"
+                value={districtsCoveredCount}
+                onChange={(e) => setDistrictsCoveredCount(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="proj-planned-days" className="block text-xs font-medium text-slate-700 mb-1">
+                Planned Duration (Days)
+              </label>
+              <input
+                id="proj-planned-days"
+                type="number"
+                min="1"
+                max="3650"
+                value={plannedDurationDays}
+                onChange={(e) => setPlannedDurationDays(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
               />
             </div>
 

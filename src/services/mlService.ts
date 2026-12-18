@@ -5,6 +5,9 @@ import {
   type AcquisitionStage,
   type ApiResponse,
   type DelayPrediction,
+  type HighwayMlFeatures,
+  type HighwayMlPredictionRecord,
+  type HighwayMlTriggerSource,
   type MlDatasetRecord,
   type MlDelayAdvisoryResponse,
   type MlServiceStatus,
@@ -144,13 +147,23 @@ export const mlService: IMlPredictionService = {
       };
     }
 
+    const mlApiBaseUrl = import.meta.env.VITE_ML_API_BASE_URL?.trim();
+    if (mlApiBaseUrl) {
+      return {
+        provider: 'fastapi',
+        configured: true,
+        isDemonstrationMock: false,
+        modelAccuracyClaimed: false,
+        notice: `Connected to FastAPI ML service at ${mlApiBaseUrl}.`,
+      };
+    }
     return {
       provider: 'demo_mock',
       configured: false,
       isDemonstrationMock: true,
       modelAccuracyClaimed: false,
       notice:
-        'DEMO DATA MODE: Python FastAPI ML service is not connected. Displaying simulated parcel delay predictions and placeholder SHAP attributions for frontend development.',
+        'DEMO DATA MODE: Python FastAPI ML service is not connected (VITE_ML_API_BASE_URL is blank). Capturing 21-feature highway payloads and displaying simulated predictions.',
     };
   },
 
@@ -358,6 +371,120 @@ export const mlService: IMlPredictionService = {
     };
   },
 
+  async predictHighwayDelay(
+    projectId: string,
+    projectCode: string,
+    features: HighwayMlFeatures,
+    triggerSource: HighwayMlTriggerSource,
+  ): Promise<ApiResponse<HighwayMlPredictionRecord>> {
+    const store = getMockStore();
+    const mlApiBaseUrl = import.meta.env.VITE_ML_API_BASE_URL?.trim().replace(/\/$/, '');
+    const sentAt = new Date().toISOString();
+
+    if (mlApiBaseUrl) {
+      const endpointUrl = `${mlApiBaseUrl}/predict`;
+      try {
+        const response = await fetch(endpointUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(features),
+        });
+        if (!response.ok) {
+          throw new Error(`ML API responded with HTTP ${response.status}`);
+        }
+        const raw = (await response.json()) as Record<string, unknown>;
+        const predictedDelayDays =
+          typeof raw.predicted_delay_days === 'number'
+            ? Math.max(0, Math.round(raw.predicted_delay_days))
+            : typeof raw.actual_delay_days === 'number'
+              ? Math.max(0, Math.round(raw.actual_delay_days))
+              : null;
+        const delayStatus: HighwayMlPredictionRecord['delayStatus'] =
+          raw.delay_status === 'Delayed' || raw.delay_status === 'On Time'
+            ? raw.delay_status
+            : predictedDelayDays !== null
+              ? predictedDelayDays > 0
+                ? 'Delayed'
+                : 'On Time'
+              : 'Not Evaluated';
+
+        const record: HighwayMlPredictionRecord = {
+          id: generateDemoId('hml'),
+          projectId,
+          projectCode,
+          triggerSource,
+          provider: 'fastapi',
+          isDemoData: false,
+          features: { ...features },
+          predictedDelayDays,
+          delayStatus,
+          confidenceScore:
+            typeof raw.confidence === 'number'
+              ? raw.confidence
+              : typeof raw.confidence_score === 'number'
+                ? raw.confidence_score
+                : undefined,
+          endpointUrl,
+          notice: `Sent 21 highway features to ML model at ${endpointUrl}.`,
+          sentAt,
+        };
+        store.highwayMlPredictions = [
+          record,
+          ...store.highwayMlPredictions.filter((r) => r.projectId !== projectId),
+        ];
+        persistMockStore();
+        return {
+          success: true,
+          data: record,
+          error: null,
+          meta: {
+            mode: 'live_api',
+            isDemoData: false,
+            requestId: record.id,
+            timestamp: sentAt,
+            notice: record.notice,
+          },
+        };
+      } catch (err) {
+        const fallbackMsg = err instanceof Error ? err.message : 'ML API request failed';
+        const simulated = buildSimulatedHighwayPrediction(
+          projectId,
+          projectCode,
+          features,
+          triggerSource,
+          sentAt,
+          `FastAPI endpoint (${endpointUrl}) unreachable (${fallbackMsg}); saved 21-feature payload with local demo fallback.`,
+        );
+        store.highwayMlPredictions = [
+          simulated,
+          ...store.highwayMlPredictions.filter((r) => r.projectId !== projectId),
+        ];
+        persistMockStore();
+        return createDemoSuccessResponse(simulated, simulated.notice);
+      }
+    }
+
+    const simulated = buildSimulatedHighwayPrediction(
+      projectId,
+      projectCode,
+      features,
+      triggerSource,
+      sentAt,
+      'DEMO DATA: Dispatched 21 highway features to local ML adapter (set VITE_ML_API_BASE_URL to send to FastAPI).',
+    );
+    store.highwayMlPredictions = [
+      simulated,
+      ...store.highwayMlPredictions.filter((r) => r.projectId !== projectId),
+    ];
+    persistMockStore();
+    return createDemoSuccessResponse(simulated, simulated.notice);
+  },
+
+  async getLatestHighwayPrediction(projectId: string): Promise<HighwayMlPredictionRecord | null> {
+    const found = getMockStore().highwayMlPredictions.find((r) => r.projectId === projectId);
+    return found ? { ...found, features: { ...found.features } } : null;
+  },
+
   async listDatasets(): Promise<MlDatasetRecord[]> {
     return getMockStore().mlDatasets.map((d) => ({ ...d }));
   },
@@ -428,3 +555,40 @@ export const mlService: IMlPredictionService = {
     return { ...target };
   },
 };
+
+function buildSimulatedHighwayPrediction(
+  projectId: string,
+  projectCode: string,
+  features: HighwayMlFeatures,
+  triggerSource: HighwayMlTriggerSource,
+  sentAt: string,
+  notice: string,
+): HighwayMlPredictionRecord {
+  const riskPressure =
+    features.ownership_record_issue_count * 4 +
+    features.compensation_dispute_count * 6 +
+    features.alignment_objection_count * 3 +
+    features.pending_objections_at_prediction * 4 +
+    features.pending_court_cases_at_prediction * 12 +
+    (features.districts_covered_count - 1) * 5 +
+    (100 - features.survey_progress_pct_at_prediction) * 0.2 +
+    (100 - features.compensation_progress_pct_at_prediction) * 0.25;
+
+  const isDelayed = riskPressure >= 35;
+  const predictedDelayDays = isDelayed ? Math.max(7, Math.round(riskPressure * 1.4)) : 0;
+
+  return {
+    id: generateDemoId('hml'),
+    projectId,
+    projectCode,
+    triggerSource,
+    provider: 'demo_mock',
+    isDemoData: true,
+    features: { ...features },
+    predictedDelayDays,
+    delayStatus: isDelayed ? 'Delayed' : 'On Time',
+    confidenceScore: 0.78,
+    notice,
+    sentAt,
+  };
+}

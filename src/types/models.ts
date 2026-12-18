@@ -46,6 +46,8 @@ export type LandType =
   | 'agricultural'
   | 'residential'
   | 'commercial'
+  | 'industrial'
+  | 'mixed'
   | 'forest'
   | 'government';
 
@@ -166,10 +168,13 @@ export interface Project {
   corridorName: string;
   highwayNumber: string;
   primaryDistrict: string;
+  districtsCoveredCount?: number;
   taluk?: string;
   village?: string;
   description?: string;
+  acquisitionStartDate?: string;
   targetCompletionDate?: string;
+  plannedDurationDays?: number;
   responsibleOfficerUid?: string;
   responsibleOfficerName?: string;
   totalLengthKm: number;
@@ -209,6 +214,11 @@ export interface Landowner {
 export interface Parcel {
   id: string;
   projectId: string;
+  parcelNumber?: string;
+  highwayId?: string;
+  areaHectares?: number;
+  areaAcres?: number;
+  mlFeatures?: HighwayMlFeatures;
   surveyNumber: string;
   village: string;
   taluk: string;
@@ -223,6 +233,14 @@ export interface Parcel {
   landownerId?: string;
   landownerName?: string;
   riskScore?: number;
+  polygonRing?: LatLngPoint[];
+  chainageStartM?: number;
+  chainageEndM?: number;
+  corridorSide?: 'LHS' | 'RHS' | 'CENTER';
+  estimatedCompensationINR?: number;
+  delayDays?: number;
+  delayStatus?: string;
+  riskCategory?: string;
   lat: number;
   lng: number;
   isSyntheticDemo: boolean;
@@ -312,7 +330,7 @@ export interface LocationSearchResult {
   displayName: string;
   lat: number;
   lng: number;
-  source: 'karnataka_catalog' | 'osm_nominatim';
+  source: 'karnataka_catalog' | 'osm_nominatim' | 'india_catalog';
 }
 
 export interface RiskHeatmapPoint {
@@ -411,6 +429,51 @@ export interface MlDelayAdvisoryResponse {
   qualitativeRiskBand: 'low' | 'moderate' | 'elevated' | 'not_evaluated';
   contributingFactors: { factor: string; weightNote: string }[];
   disclaimer: string;
+}
+
+/**
+ * Exact 21-feature highway-level input payload expected by the ML delay model.
+ */
+export interface HighwayMlFeatures {
+  districts_covered_count: number;
+  primary_district: string;
+  total_land_area_acres: number;
+  total_parcels: number;
+  total_landowners: number;
+  agricultural_pct: number;
+  residential_pct: number;
+  commercial_pct: number;
+  industrial_pct: number;
+  mixed_pct: number;
+  ownership_record_issue_count: number;
+  compensation_dispute_count: number;
+  alignment_objection_count: number;
+  pending_objections_at_prediction: number;
+  pending_court_cases_at_prediction: number;
+  elapsed_days_at_prediction: number;
+  survey_progress_pct_at_prediction: number;
+  survey_completed_by_prediction: 0 | 1;
+  compensation_progress_pct_at_prediction: number;
+  compensation_completed_by_prediction: 0 | 1;
+  planned_duration_days: number;
+}
+
+export type HighwayMlTriggerSource = 'alignment_save' | 'corridor_generate' | 'manual';
+
+export interface HighwayMlPredictionRecord {
+  id: string;
+  projectId: string;
+  projectCode: string;
+  triggerSource: HighwayMlTriggerSource;
+  provider: 'fastapi' | 'demo_mock';
+  isDemoData: boolean;
+  features: HighwayMlFeatures;
+  predictedDelayDays: number | null;
+  delayStatus: 'Delayed' | 'On Time' | 'Not Evaluated';
+  confidenceScore?: number;
+  endpointUrl?: string;
+  notice: string;
+  sentAt: string;
 }
 
 /**
@@ -681,6 +744,10 @@ export const FIELD_BOUNDS = {
   karnatakaLatMax: 19.0,
   karnatakaLngMin: 73.0,
   karnatakaLngMax: 79.0,
+  indiaLatMin: 6.5,
+  indiaLatMax: 37.5,
+  indiaLngMin: 68.0,
+  indiaLngMax: 97.5,
 };
 
 export const STAGE_LABELS: Record<AcquisitionStage, string> = {

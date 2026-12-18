@@ -1,0 +1,33 @@
+README / Important notes
+LAIS synthetic ML datasets – updated final schema.
+"Highway sheet: 2,000 project records; parcel sheet: 20,000 parcel records (10 parcels linked to each project)."
+"Highway delayed share is exactly 28% (560 of 2,000) as a synthetic calibration assumption based on the cited project-level reference discussed in the project. This is not model accuracy."
+Parcel delay prevalence is generated separately from parcel-level risk factors; do not force it to equal the highway-level 28%.
+"Primary ML tasks: highway regression (actual_delay_days), highway classification (delay_status), parcel regression (actual_delay_days), parcel classification (delay_status)."
+Section-level output is aggregation of parcel predictions by section_id; it is not a separately trained ML model.
+"Input features must be limited to information available on prediction_date. Exclude actual_total_duration_days, actual_completion_date, actual_delay_days and delay_status from model inputs."
+planned_duration_days is an input. actual_total_duration_days is a historical outcome used to derive labels.
+"actual_delay_days = max(0, actual_total_duration_days - planned_duration_days)."
+"delay_status = Delayed if actual_total_duration_days > planned_duration_days, otherwise On Time."
+"Do not use project_id, parcel_id or section_id as ordinary predictive features. Use project_id for group-aware train/test splitting."
+Parcel train/test split must be grouped by project_id to prevent parcels from the same project appearing in both splits.
+"All records are synthetic and research-informed, not actual NHAI/government records. They are for pipeline development, not validated real-world accuracy."
+"Survey and compensation status are prediction-date snapshots, not future completion events."
+"Model evaluation: regression MAE, RMSE, R2; classification accuracy, precision, recall, F1 and confusion matrix."
+"CORRECTION: Previous synthetic outcomes had duration-derived delayed shares of 95.000% for highway and 95.435% for parcels, inconsistent with the stated 28% and 30% status labels."
+"Corrected highway target distribution: exactly 560 of 2,000 projects Delayed (28.00%) and 1,440 On Time (72.00%)."
+"Corrected parcel target distribution: exactly 6,000 of 20,000 parcels Delayed (30.00%) and 14,000 On Time (70.00%)."
+"Target formula: actual_delay_days = max(0, actual_total_duration_days - planned_duration_days)."
+Classification formula: Delayed when actual_total_duration_days > planned_duration_days; otherwise On Time.
+Actual completion date is recalculated as acquisition start date plus actual_total_duration_days.
+"Outcomes are generated using noisy risk scores from prediction-time input features; riskier records have higher delay propensity, but noise and variable severity preserve natural variation."
+Highway and parcel outcomes are generated independently at their respective levels. Parcel delay days are not summed to derive highway delay because acquisition activities can occur in parallel.
+"All records and outcomes are synthetic and are not actual NHAI, government or landowner records. Distributions are calibration assumptions, not evidence of model accuracy."
+"Leakage prevention: actual_total_duration_days, actual_completion_date, actual_delay_days and delay_status are outcomes/targets and must not be model input features. IDs are references/grouping keys only."
+"Temporal limitation retained from the source workbook: 570 parcel rows have elapsed_days_at_prediction greater than planned_duration_days; on-time duration must remain <= planned duration, so actual completion can precede prediction_date for these rows. Input snapshot values were not silently changed."
+LANDOWNER CONTACT INTEGRATION:
+"Parcel_Level now includes landowner_name, phone_number, email and address. Where a parcel has multiple owners, values in each field are concatenated using ' | ' in owner_sequence_in_parcel order (landowner_id is used as a tie-breaker)."
+The Parcel_Level row count and parcel_id uniqueness are preserved; contacts are aggregated rather than joined as one-to-many rows.
+The Landowner_Contacts sheet retains the detailed one-row-per-landowner records. Join it to Parcel_Level using parcel_id; use landowner_id to identify individual landowner records.
+The four contact fields are administrative/contact information only. Do not use them as ML input features. They are intended for authorized communication workflows after the ML/GIS process identifies affected parcels.
+"The supplied contact workbook contains synthetic/unverified contact values; verify all names, phone numbers, email addresses and postal addresses before any real communication."

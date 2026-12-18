@@ -1,0 +1,50 @@
+Dataset,Attribute,Role,Description
+Highway,project_id,Identifier/reference (not a predictive feature),Project id
+Highway,prediction_date,Prediction-time/reference field,Prediction date
+Highway,acquisition_start_date,Prediction-time/reference field,Acquisition start date
+Highway,districts_covered_count,Input feature (available at prediction date),Districts covered count
+Highway,primary_district,Input feature (available at prediction date),Primary district
+Highway,total_land_area_acres,Input feature (available at prediction date),Total land area acres
+Highway,total_parcels,Input feature (available at prediction date),Total parcels
+Highway,total_landowners,Input feature (available at prediction date),Total landowners
+Highway,land_type_mix,Input feature (available at prediction date),Land type mix
+Highway,ownership_record_issue_count,Input feature (available at prediction date),Ownership record issue count
+Highway,compensation_dispute_count,Input feature (available at prediction date),Compensation dispute count
+Highway,alignment_objection_count,Input feature (available at prediction date),Alignment objection count
+Highway,pending_objections_at_prediction,Input feature (available at prediction date),Pending objections at prediction
+Highway,pending_court_cases_at_prediction,Input feature (available at prediction date),Pending court cases at prediction
+Highway,elapsed_days_at_prediction,Input feature (available at prediction date),Elapsed days at prediction
+Highway,survey_progress_pct_at_prediction,Input feature (available at prediction date),Survey progress pct at prediction
+Highway,survey_completed_by_prediction,Input feature (available at prediction date),Survey completed by prediction
+Highway,compensation_progress_pct_at_prediction,Input feature (available at prediction date),Compensation progress pct at prediction
+Highway,compensation_completed_by_prediction,Input feature (available at prediction date),Compensation completed by prediction
+Highway,planned_duration_days,Input feature (available at prediction date),Planned duration days
+Highway,actual_total_duration_days,Historical outcome/reference (exclude from model inputs),Actual total duration days
+Highway,actual_completion_date,Future outcome/reference (exclude from model inputs),Actual completion date
+Highway,actual_delay_days,Regression target (exclude from model inputs),Actual delay days
+Highway,delay_status,Classification target (exclude from model inputs),Delay status
+Parcel,parcel_id,Identifier/reference (not a predictive feature),Parcel id
+Parcel,project_id,Identifier/reference (not a predictive feature),Project id
+Parcel,section_id,Identifier/reference (not a predictive feature),Section id
+Parcel,prediction_date,Prediction-time/reference field,Prediction date
+Parcel,district,Input feature (available at prediction date),District
+Parcel,land_area_acres,Input feature (available at prediction date),Land area acres
+Parcel,land_type,Input feature (available at prediction date),Land type
+Parcel,number_of_owners,Input feature (available at prediction date),Number of owners
+Parcel,ownership_record_issue,Input feature (available at prediction date),Ownership record issue
+Parcel,compensation_dispute,Input feature (available at prediction date),Compensation dispute
+Parcel,alignment_or_boundary_objection,Input feature (available at prediction date),Alignment or boundary objection
+Parcel,pending_objections_at_prediction,Input feature (available at prediction date),Pending objections at prediction
+Parcel,pending_court_cases_at_prediction,Input feature (available at prediction date),Pending court cases at prediction
+Parcel,elapsed_days_at_prediction,Input feature (available at prediction date),Elapsed days at prediction
+Parcel,survey_status_at_prediction,Input feature (available at prediction date),Survey status at prediction
+Parcel,compensation_status_at_prediction,Input feature (available at prediction date),Compensation status at prediction
+Parcel,planned_duration_days,Input feature (available at prediction date),Planned duration days
+Parcel,actual_total_duration_days,Historical outcome/reference (exclude from model inputs),Actual total duration days
+Parcel,actual_completion_date,Future outcome/reference (exclude from model inputs),Actual completion date
+Parcel,actual_delay_days,Regression target (exclude from model inputs),Actual delay days
+Parcel,delay_status,Classification target (exclude from model inputs),Delay status
+Parcel,landowner_name,Contact/administrative field (not an ML input feature),"All landowner names associated with the parcel, ordered by owner_sequence_in_parcel and separated by ' | '. Refer to Landowner_Contacts for individual owner records."
+Parcel,phone_number,Contact/administrative field (not an ML input feature),"Phone numbers for all landowners associated with the parcel, in the same owner order and separated by ' | '. Contact values are synthetic/unverified."
+Parcel,email,Contact/administrative field (not an ML input feature),"Email addresses for all landowners associated with the parcel, in the same owner order and separated by ' | '. Contact values are synthetic/unverified."
+Parcel,address,Contact/administrative field (not an ML input feature),"Addresses for all landowners associated with the parcel, in the same owner order and separated by ' | '. Refer to Landowner_Contacts for individual owner records."

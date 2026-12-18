@@ -25,6 +25,7 @@ import type {
   Corridor,
   DelayPrediction,
   Document,
+  HighwayMlPredictionRecord,
   Landowner,
   LegalCaseRecord,
   MlDatasetRecord,
@@ -58,6 +59,7 @@ export interface MockStoreState {
   compensationRecords: CompensationRecord[];
   mlDatasets: MlDatasetRecord[];
   delayPredictions: DelayPrediction[];
+  highwayMlPredictions: HighwayMlPredictionRecord[];
   riskAssessments: RiskAssessment[];
   auditLogs: AuditLogEntry[];
 }
@@ -89,6 +91,7 @@ export function createInitialStoreState(): MockStoreState {
     compensationRecords: clone(INITIAL_COMPENSATION),
     mlDatasets: clone(INITIAL_ML_DATASETS),
     delayPredictions: clone(INITIAL_DELAY_PREDICTIONS),
+    highwayMlPredictions: [],
     riskAssessments: clone(INITIAL_RISK_ASSESSMENTS),
     auditLogs: clone(INITIAL_AUDIT_LOGS),
   };
